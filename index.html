@@ -7,9 +7,9 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="AXIS">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#0A0A0C">
   <meta name="format-detection" content="telephone=no">
-  <title>AXIS // Registro de Entrenamiento</title>
+  <title>AXIS</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
@@ -17,23 +17,20 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Top Technical Status Header -->
+    <!-- Clean Top Header -->
     <header class="top-bar" id="top-bar">
       <div class="top-bar__brand">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <span class="brand-name">AXIS</span>
-        <span class="brand-divider">/</span>
-        <span class="brand-section" id="header-section-label">ENTRENAR</span>
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-title" id="header-section-label">Entrenar</span>
       </div>
       <div class="top-bar__actions">
-        <span id="header-wakelock-dot" class="wakelock-pill mono" hidden title="Pantalla activa (Wake Lock)">ACTIVA</span>
-        <button type="button" class="icon-btn icon-btn--timer" id="btn-toggle-timer-drawer" aria-label="Abrir temporizador de descanso">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">
+        <button type="button" class="desc-pill" id="btn-toggle-timer-drawer" aria-label="Temporizador de descanso">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="13" r="8"></circle>
-            <path d="M12 9v4l2.5 2.5"></path>
+            <path d="M12 9v4l2.5 2"></path>
             <path d="M9 2h6"></path>
           </svg>
-          <span class="mono" id="header-timer-badge">DESC</span>
+          <span class="num" id="header-timer-badge">DESC</span>
         </button>
       </div>
     </header>
@@ -41,10 +38,62 @@
     <!-- Main Scrollable Viewport -->
     <main id="main-content" class="main-content" role="main"></main>
 
-    <!-- Discreet Floating Rest Timer Bar (Thumb Zone, above bottom nav) -->
-    <aside id="rest-timer-bar" class="timer-bar" aria-live="polite" hidden></aside>
+    <!-- Minimized Floating Timer Pill (when running in background) -->
+    <button type="button" id="timer-mini-pill" class="timer-mini-pill" hidden aria-label="Abrir temporizador activo">
+      <span class="timer-mini-pill__dot"></span>
+      <span class="num timer-mini-pill__time" id="timer-mini-time">01:30</span>
+      <span class="timer-mini-pill__label" id="timer-mini-label">Descanso</span>
+    </button>
 
-    <!-- Modal / Technical Sheet Container -->
+    <!-- Circular Rest Timer Overlay (built once, updated without innerHTML thrashing) -->
+    <aside id="rest-timer-overlay" class="timer-overlay" hidden role="dialog" aria-modal="true" aria-label="Temporizador de descanso">
+      <div class="timer-sheet" id="timer-sheet">
+        <div class="timer-sheet__head">
+          <span class="timer-sheet__title" id="timer-sheet-label">Descanso</span>
+          <button type="button" class="timer-minimize-btn" data-timer-action="minimize" aria-label="Minimizar temporizador">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M6 9l6 6 6-6"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div class="timer-ring-box">
+          <svg class="timer-ring-svg" viewBox="0 0 220 220" width="212" height="212" aria-hidden="true">
+            <circle class="timer-ring__track" cx="110" cy="110" r="96"></circle>
+            <circle class="timer-ring__progress" id="timer-ring-progress" cx="110" cy="110" r="96"></circle>
+          </svg>
+          <div class="timer-ring-center">
+            <span class="timer-ring__clock num" id="timer-clock-text">01:30</span>
+            <span class="timer-ring__sub" id="timer-status-text">Elige tiempo</span>
+          </div>
+        </div>
+
+        <div class="timer-main-controls">
+          <button type="button" class="timer-sec-btn num" data-timer-adjust="-15">-15s</button>
+          <button type="button" class="timer-play-btn" id="timer-play-btn" data-timer-action="toggle-play" aria-label="Iniciar o pausar">
+            <svg id="timer-icon-play" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="7,4 20,12 7,20"></polygon>
+            </svg>
+            <svg id="timer-icon-pause" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" hidden>
+              <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+              <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+            </svg>
+          </button>
+          <button type="button" class="timer-sec-btn num" data-timer-adjust="15">+15s</button>
+        </div>
+
+        <div class="timer-presets" id="timer-presets">
+          <button type="button" class="timer-preset-pill num" data-timer-preset="60">60s</button>
+          <button type="button" class="timer-preset-pill num" data-timer-preset="90">90s</button>
+          <button type="button" class="timer-preset-pill num" data-timer-preset="120">2m</button>
+          <button type="button" class="timer-preset-pill num" data-timer-preset="150">2m30s</button>
+        </div>
+
+        <button type="button" class="btn btn--subtle btn--full" id="timer-close-btn" data-timer-action="close">Cerrar</button>
+      </div>
+    </aside>
+
+    <!-- Modal / Post-Workout Summary Sheet -->
     <div id="modal-root" class="modal-backdrop" hidden role="dialog" aria-modal="true"></div>
 
     <!-- Subtle System Toast -->
@@ -53,38 +102,30 @@
     <!-- Fixed Bottom Navigation (4 Tabs, Safe-Area Compliant) -->
     <nav class="bottom-nav" id="bottom-nav" aria-label="Navegación principal">
       <button type="button" class="nav-tab is-active" data-tab="train" aria-current="page">
-        <svg class="nav-tab__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">
-          <path d="M2 12h20"></path>
-          <rect x="5" y="7" width="3" height="10"></rect>
-          <rect x="16" y="7" width="3" height="10"></rect>
-          <path d="M2 9v6M22 9v6"></path>
+        <svg class="nav-tab__icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"></path>
         </svg>
-        <span class="nav-tab__label">ENTRENAR</span>
+        <span class="nav-tab__label">Entrenar</span>
       </button>
       <button type="button" class="nav-tab" data-tab="daily">
-        <svg class="nav-tab__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">
-          <rect x="3" y="4" width="18" height="17"></rect>
-          <path d="M3 9h18M8 2v4M16 2v4"></path>
-          <path d="M8 14h3v3H8z"></path>
+        <svg class="nav-tab__icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="17" rx="3"></rect>
+          <path d="M3 10h18M8 2v4M16 2v4"></path>
         </svg>
-        <span class="nav-tab__label">DIARIO</span>
+        <span class="nav-tab__label">Diario</span>
       </button>
       <button type="button" class="nav-tab" data-tab="progress">
-        <svg class="nav-tab__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">
-          <path d="M3 20h18"></path>
-          <path d="M4 16l5-5 4 3 7-8"></path>
-          <path d="M16 6h4v4"></path>
+        <svg class="nav-tab__icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19V13M10 19V7M16 19v-8M22 19V4"></path>
         </svg>
-        <span class="nav-tab__label">PROGRESO</span>
+        <span class="nav-tab__label">Progreso</span>
       </button>
       <button type="button" class="nav-tab" data-tab="settings">
-        <svg class="nav-tab__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">
-          <path d="M4 6h16M4 12h16M4 18h16"></path>
-          <rect x="7" y="4" width="4" height="4" fill="#000000"></rect>
-          <rect x="14" y="10" width="4" height="4" fill="#000000"></rect>
-          <rect x="8" y="16" width="4" height="4" fill="#000000"></rect>
+        <svg class="nav-tab__icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 .99-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51.99H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
         </svg>
-        <span class="nav-tab__label">AJUSTES</span>
+        <span class="nav-tab__label">Ajustes</span>
       </button>
     </nav>
   </div>

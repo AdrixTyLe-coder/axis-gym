@@ -1,12 +1,15 @@
 /* ==========================================================================
-   js/timer.js — Temporizador de descanso a prueba de bloqueos de iOS
-   Calcula tiempo restante estrictamente con Date.now() vs endTime.
-   Audio sintetizado limpio con Web Audio API desbloqueado al primer toque.
+   js/timer.js — Temporizador circular a prueba de bloqueos y doble toque iOS
+   - Nunca destruye el DOM en cada tick (actualiza solo textContent y SVG).
+   - Responde al primer toque con pointerdown + preventDefault() para evitar
+     conflictos de blur con inputs enfocados en Safari iOS.
+   - Calcula el tiempo restante con Date.now() frente a endTime.
    ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 
-  const TIMER_STORAGE_KEY = 'axis_gym_timer_v1';
+  const TIMER_STORAGE_KEY = 'axis_gym_timer_v2';
+  const RING_CIRCUMFERENCE = 2 * Math.PI * 96; // r=96 -> 603.1858
 
   let audioCtx = null;
   let audioUnlocked = false;
@@ -14,19 +17,20 @@
 
   let timerState = {
     running: false,
+    paused: false,
     finished: false,
     endTime: null,
+    pausedRemainingMs: null,
     durationSec: 90,
     label: 'Descanso',
-    panelOpen: false
+    overlayOpen: false
   };
 
   function loadTimerState() {
     try {
       const raw = window.localStorage.getItem(TIMER_STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw);
-        timerState = Object.assign({}, timerState, parsed);
+        timerState = Object.assign({}, timerState, JSON.parse(raw));
       }
     } catch (_) {}
   }
@@ -61,7 +65,8 @@
   }
 
   function playCompletionTone(force = false) {
-    const soundEnabled = force || (GymApp.state && GymApp.state.prefs && GymApp.state.prefs.soundEnabled !== false);
+    const soundEnabled =
+      force || (GymApp.state && GymApp.state.prefs && GymApp.state.prefs.soundEnabled !== false);
     if (!soundEnabled) return;
 
     const ctx = getAudioContext();
@@ -70,7 +75,6 @@
     try {
       if (ctx.state === 'suspended') ctx.resume();
       const now = ctx.currentTime;
-      // Secuencia técnica limpia estilo cronómetro digital (3 pulsos)
       const notes = [
         { freq: 880, start: 0, dur: 0.11 },
         { freq: 880, start: 0.16, dur: 0.11 },
@@ -98,43 +102,77 @@
     }
   }
 
-  function getRemainingMs() {
-    if (!timerState.running || !timerState.endTime) return 0;
-    return Math.max(0, timerState.endTime - Date.now());
+  function blurActiveInput() {
+    const active = document.activeElement;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT')) {
+      try {
+        active.blur();
+      } catch (_) {}
+    }
   }
 
-  function syncAndRender() {
+  function getRemainingMs() {
     if (timerState.running && timerState.endTime) {
-      const remMs = getRemainingMs();
+      return Math.max(0, timerState.endTime - Date.now());
+    }
+    if (timerState.paused && timerState.pausedRemainingMs !== null) {
+      return Math.max(0, timerState.pausedRemainingMs);
+    }
+    if (timerState.finished) {
+      return 0;
+    }
+    return (timerState.durationSec || 90) * 1000;
+  }
+
+  function syncAndUpdate() {
+    if (timerState.running && timerState.endTime) {
+      const remMs = Math.max(0, timerState.endTime - Date.now());
       if (remMs <= 0) {
         timerState.running = false;
+        timerState.paused = false;
         timerState.finished = true;
         timerState.endTime = null;
-        timerState.panelOpen = true;
+        timerState.pausedRemainingMs = 0;
+        timerState.overlayOpen = true;
         saveTimerState();
         playCompletionTone(false);
+        if (GymApp.wakeLock) GymApp.wakeLock.sync();
       }
     }
-    renderTimerUI();
+    updateTimerDOM();
   }
 
-  function renderTimerUI() {
-    const bar = document.getElementById('rest-timer-bar');
+  function updateTimerDOM() {
+    const U = GymApp.utils;
     const shell = document.getElementById('app');
+    const overlay = document.getElementById('rest-timer-overlay');
+    const sheet = document.getElementById('timer-sheet');
+    const titleEl = document.getElementById('timer-sheet-label');
+    const clockEl = document.getElementById('timer-clock-text');
+    const statusEl = document.getElementById('timer-status-text');
+    const ringEl = document.getElementById('timer-ring-progress');
+    const iconPlay = document.getElementById('timer-icon-play');
+    const iconPause = document.getElementById('timer-icon-pause');
+    const closeBtn = document.getElementById('timer-close-btn');
     const headerBtn = document.getElementById('btn-toggle-timer-drawer');
     const headerBadge = document.getElementById('header-timer-badge');
-    if (!bar || !shell) return;
+    const miniPill = document.getElementById('timer-mini-pill');
+    const miniTime = document.getElementById('timer-mini-time');
+    const miniLabel = document.getElementById('timer-mini-label');
 
-    const U = GymApp.utils;
+    if (!overlay || !ringEl || !clockEl) return;
+
     const remMs = getRemainingMs();
     const remSec = Math.ceil(remMs / 1000);
+    const totalMs = Math.max(1000, (timerState.durationSec || 90) * 1000);
+    const clockStr = U.formatClock(remSec);
 
-    // Update top header indicator
+    // Top bar DESC pill
     if (headerBtn && headerBadge) {
-      headerBtn.classList.toggle('is-running', timerState.running);
+      headerBtn.classList.toggle('is-running', timerState.running || timerState.paused);
       headerBtn.classList.toggle('is-done', timerState.finished);
-      if (timerState.running) {
-        headerBadge.textContent = U.formatClock(remSec);
+      if (timerState.running || timerState.paused) {
+        headerBadge.textContent = clockStr;
       } else if (timerState.finished) {
         headerBadge.textContent = 'LISTO';
       } else {
@@ -142,177 +180,263 @@
       }
     }
 
-    const visible = timerState.running || timerState.finished || timerState.panelOpen;
-    bar.hidden = !visible;
-    shell.classList.toggle('has-timer-bar', visible);
-    if (!visible) return;
-
-    bar.classList.toggle('is-finished', timerState.finished);
-
-    const pct = timerState.running && timerState.durationSec > 0
-      ? Math.max(0, Math.min(100, (remMs / (timerState.durationSec * 1000)) * 100))
-      : timerState.finished
-        ? 100
-        : 0;
-
-    const presetsHtml = GymApp.TIMER_PRESETS.map((p) => {
-      const active = timerState.running && timerState.durationSec === p.sec ? 'is-active' : '';
-      return `<button type="button" class="timer-preset-btn ${active}" data-timer-preset="${p.sec}">${p.label}</button>`;
-    }).join('');
-
-    if (timerState.finished) {
-      bar.innerHTML = `
-        <div class="timer-bar__progress" style="width: 100%;"></div>
-        <div class="timer-bar__top">
-          <div class="timer-bar__clock-group">
-            <span class="timer-bar__time mono">00:00</span>
-            <span class="timer-bar__label">DESCANSO COMPLETADO · ${U.escapeHtml(timerState.label)}</span>
-          </div>
-          <div class="timer-bar__controls">
-            <button type="button" class="timer-ctrl-btn" data-timer-action="dismiss">OK</button>
-          </div>
-        </div>
-        <div class="timer-presets">${presetsHtml}</div>
-      `;
-      return;
+    // Floating minimized pill (visible when active/paused/finished & overlay minimized)
+    const showMini = !timerState.overlayOpen && (timerState.running || timerState.paused || timerState.finished);
+    if (miniPill) {
+      miniPill.hidden = !showMini;
+      miniPill.classList.toggle('is-finished', timerState.finished);
+      if (miniTime) miniTime.textContent = timerState.finished ? 'LISTO' : clockStr;
+      if (miniLabel) miniLabel.textContent = timerState.label || 'Descanso';
+    }
+    if (shell) {
+      shell.classList.toggle('has-mini-timer', showMini);
     }
 
-    const displayClock = timerState.running ? U.formatClock(remSec) : U.formatClock(timerState.durationSec);
-    const labelText = timerState.running
-      ? timerState.label || 'Descanso activo'
-      : 'Selecciona duración';
+    // Circular overlay visibility
+    overlay.hidden = !timerState.overlayOpen;
+    if (!timerState.overlayOpen) return;
 
-    bar.innerHTML = `
-      <div class="timer-bar__progress" style="width: ${pct.toFixed(1)}%;"></div>
-      <div class="timer-bar__top">
-        <div class="timer-bar__clock-group">
-          <span class="timer-bar__time mono">${displayClock}</span>
-          <span class="timer-bar__label">${U.escapeHtml(labelText)}</span>
-        </div>
-        <div class="timer-bar__controls">
-          ${timerState.running ? `
-            <button type="button" class="timer-ctrl-btn" data-timer-adjust="-15">-15s</button>
-            <button type="button" class="timer-ctrl-btn" data-timer-adjust="15">+15s</button>
-            <button type="button" class="timer-ctrl-btn" data-timer-action="skip">SALTAR</button>
-          ` : `
-            <button type="button" class="timer-ctrl-btn" data-timer-action="close">CERRAR</button>
-          `}
-        </div>
-      </div>
-      <div class="timer-presets">${presetsHtml}</div>
-    `;
+    if (sheet) sheet.classList.toggle('is-finished', timerState.finished);
+    if (titleEl) titleEl.textContent = timerState.label || 'Descanso';
+    clockEl.textContent = clockStr;
+
+    if (statusEl) {
+      if (timerState.finished) statusEl.textContent = 'Descanso completado';
+      else if (timerState.running) statusEl.textContent = 'En marcha';
+      else if (timerState.paused) statusEl.textContent = 'En pausa';
+      else statusEl.textContent = 'Listo para iniciar';
+    }
+
+    // SVG circular progress ring
+    let ratio = 1;
+    if (timerState.finished) {
+      ratio = 1;
+    } else if (timerState.running || timerState.paused) {
+      ratio = Math.max(0, Math.min(1, remMs / totalMs));
+    }
+    ringEl.style.strokeDasharray = RING_CIRCUMFERENCE.toFixed(2);
+    ringEl.style.strokeDashoffset = (RING_CIRCUMFERENCE * (1 - ratio)).toFixed(2);
+
+    // Play / Pause icon
+    if (iconPlay && iconPause) {
+      iconPlay.hidden = timerState.running;
+      iconPause.hidden = !timerState.running;
+    }
+
+    if (closeBtn) {
+      closeBtn.textContent = timerState.running || timerState.paused ? 'Detener y cerrar' : 'Cerrar';
+    }
+
+    // Highlight active preset pill
+    const presetsWrap = document.getElementById('timer-presets');
+    if (presetsWrap) {
+      presetsWrap.querySelectorAll('[data-timer-preset]').forEach((b) => {
+        const sec = parseInt(b.dataset.timerPreset, 10);
+        b.classList.toggle('is-active', sec === timerState.durationSec);
+      });
+    }
+  }
+
+  /**
+   * Vincula un elemento para responder siempre al PRIMER toque en iOS
+   * evitando conflictos con el evento blur de inputs y doble disparo.
+   */
+  function bindFirstTap(el, handler) {
+    if (!el) return;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      unlockAudio();
+      blurActiveInput();
+      handler(e);
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        unlockAudio();
+        handler(e);
+      }
+    });
   }
 
   GymApp.timer = {
     init() {
       loadTimerState();
 
-      // Unlock Web Audio API on first user gesture (iOS Safari requirement)
       ['pointerdown', 'touchstart', 'click'].forEach((evt) => {
         document.addEventListener(evt, unlockAudio, { passive: true });
       });
 
-      // Recalculate strictly against Date.now() upon screen wake or tab switch
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) syncAndRender();
+        if (!document.hidden) syncAndUpdate();
       });
-      window.addEventListener('focus', syncAndRender);
-      window.addEventListener('pageshow', syncAndRender);
+      window.addEventListener('focus', syncAndUpdate);
+      window.addEventListener('pageshow', syncAndUpdate);
 
-      // Event delegation inside timer bar
-      const bar = document.getElementById('rest-timer-bar');
-      if (bar) {
-        bar.addEventListener('click', (e) => {
-          const presetBtn = e.target.closest('[data-timer-preset]');
-          if (presetBtn) {
-            const sec = parseInt(presetBtn.dataset.timerPreset, 10);
-            this.start(sec, 'Descanso manual');
+      // Header DESC button -> opens/toggles immediately on FIRST tap
+      const headerBtn = document.getElementById('btn-toggle-timer-drawer');
+      bindFirstTap(headerBtn, () => {
+        this.toggleOverlay();
+      });
+
+      // Minimized pill -> expands immediately on FIRST tap
+      const miniPill = document.getElementById('timer-mini-pill');
+      bindFirstTap(miniPill, () => {
+        this.openOverlay();
+      });
+
+      // Controls inside circular timer overlay (single delegation via pointerdown)
+      const overlay = document.getElementById('rest-timer-overlay');
+      if (overlay) {
+        overlay.addEventListener('pointerdown', (e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+          // Tapping backdrop minimizes when running or closes when idle
+          if (e.target === overlay) {
+            e.preventDefault();
+            this.minimize();
             return;
           }
+
+          const presetBtn = e.target.closest('[data-timer-preset]');
+          if (presetBtn) {
+            e.preventDefault();
+            unlockAudio();
+            const sec = parseInt(presetBtn.dataset.timerPreset, 10);
+            this.start(sec, 'Descanso');
+            return;
+          }
+
           const adjBtn = e.target.closest('[data-timer-adjust]');
           if (adjBtn) {
+            e.preventDefault();
+            unlockAudio();
             this.adjust(parseInt(adjBtn.dataset.timerAdjust, 10));
             return;
           }
+
           const actionBtn = e.target.closest('[data-timer-action]');
           if (actionBtn) {
+            e.preventDefault();
+            unlockAudio();
             const act = actionBtn.dataset.timerAction;
-            if (act === 'skip' || act === 'dismiss' || act === 'close') {
-              this.stop(true);
-            }
+            if (act === 'toggle-play') this.togglePlayPause();
+            else if (act === 'minimize') this.minimize();
+            else if (act === 'close') this.stop(true);
           }
         });
       }
 
       if (intervalId) clearInterval(intervalId);
-      intervalId = window.setInterval(syncAndRender, 200);
-      syncAndRender();
+      intervalId = window.setInterval(syncAndUpdate, 150);
+      syncAndUpdate();
     },
 
-    start(seconds, label = 'Descanso') {
+    start(seconds, label = 'Descanso', openOverlay = true) {
       unlockAudio();
       const sec = Math.max(5, parseInt(seconds, 10) || 90);
       timerState = {
         running: true,
+        paused: false,
         finished: false,
         endTime: Date.now() + sec * 1000,
+        pausedRemainingMs: null,
         durationSec: sec,
         label,
-        panelOpen: true
+        overlayOpen: Boolean(openOverlay)
       };
       saveTimerState();
-      syncAndRender();
+      syncAndUpdate();
       if (GymApp.wakeLock) GymApp.wakeLock.sync();
+    },
+
+    togglePlayPause() {
+      if (timerState.running) {
+        const rem = Math.max(1000, getRemainingMs());
+        timerState.running = false;
+        timerState.paused = true;
+        timerState.endTime = null;
+        timerState.pausedRemainingMs = rem;
+        saveTimerState();
+        updateTimerDOM();
+        if (GymApp.wakeLock) GymApp.wakeLock.sync();
+        return;
+      }
+
+      if (timerState.paused && timerState.pausedRemainingMs > 0) {
+        timerState.running = true;
+        timerState.paused = false;
+        timerState.finished = false;
+        timerState.endTime = Date.now() + timerState.pausedRemainingMs;
+        timerState.pausedRemainingMs = null;
+        saveTimerState();
+        syncAndUpdate();
+        if (GymApp.wakeLock) GymApp.wakeLock.sync();
+        return;
+      }
+
+      // Idle or finished -> start configured duration
+      this.start(timerState.durationSec || 90, timerState.label || 'Descanso', true);
     },
 
     adjust(deltaSec) {
-      if (!timerState.running || !timerState.endTime) return;
-      const newEnd = timerState.endTime + deltaSec * 1000;
-      const now = Date.now();
-      if (newEnd <= now) {
-        timerState.endTime = now;
-      } else {
-        timerState.endTime = newEnd;
-        const newTotal = Math.ceil((newEnd - now) / 1000);
-        if (newTotal > timerState.durationSec) {
-          timerState.durationSec = newTotal;
+      if (timerState.running && timerState.endTime) {
+        const newEnd = timerState.endTime + deltaSec * 1000;
+        const now = Date.now();
+        if (newEnd <= now) {
+          timerState.endTime = now;
+        } else {
+          timerState.endTime = newEnd;
+          const remSec = Math.ceil((newEnd - now) / 1000);
+          if (remSec > timerState.durationSec) timerState.durationSec = remSec;
         }
+      } else if (timerState.paused && timerState.pausedRemainingMs !== null) {
+        const nextMs = Math.max(5000, timerState.pausedRemainingMs + deltaSec * 1000);
+        timerState.pausedRemainingMs = nextMs;
+        const sec = Math.ceil(nextMs / 1000);
+        if (sec > timerState.durationSec) timerState.durationSec = sec;
+      } else {
+        timerState.durationSec = Math.max(15, (timerState.durationSec || 90) + deltaSec);
+        timerState.finished = false;
       }
       saveTimerState();
-      syncAndRender();
-      if (GymApp.wakeLock) GymApp.wakeLock.sync();
+      syncAndUpdate();
     },
 
-    stop(hidePanel = true) {
-      timerState.running = false;
-      timerState.finished = false;
-      timerState.endTime = null;
-      if (hidePanel) timerState.panelOpen = false;
-      saveTimerState();
-      renderTimerUI();
-      if (GymApp.wakeLock) GymApp.wakeLock.sync();
-    },
-
-    toggleDrawer() {
-      unlockAudio();
+    minimize() {
       if (timerState.finished) {
         this.stop(true);
         return;
       }
-      if (timerState.running) {
-        // Keep visible; let user jump directly to presets/controls
-        timerState.panelOpen = true;
-      } else {
-        timerState.panelOpen = !timerState.panelOpen;
-      }
+      timerState.overlayOpen = false;
       saveTimerState();
-      renderTimerUI();
-      if (GymApp.wakeLock) GymApp.wakeLock.sync();
+      updateTimerDOM();
     },
 
-    testSound() {
-      unlockAudio();
-      playCompletionTone(true);
+    openOverlay() {
+      timerState.overlayOpen = true;
+      saveTimerState();
+      updateTimerDOM();
+    },
+
+    toggleOverlay() {
+      if (timerState.overlayOpen) {
+        this.minimize();
+      } else {
+        this.openOverlay();
+      }
+    },
+
+    stop(closeOverlay = true) {
+      timerState.running = false;
+      timerState.paused = false;
+      timerState.finished = false;
+      timerState.endTime = null;
+      timerState.pausedRemainingMs = null;
+      if (closeOverlay) timerState.overlayOpen = false;
+      saveTimerState();
+      updateTimerDOM();
+      if (GymApp.wakeLock) GymApp.wakeLock.sync();
     },
 
     getState() {

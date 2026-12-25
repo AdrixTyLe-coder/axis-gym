@@ -654,6 +654,204 @@
         });
       }
       return lines.join('\n');
+    },
+
+    /**
+     * Estadísticas de periodo (Semana | Mes | Año) para el dashboard gráfico de PROGRESO:
+     * - totalVolume, previousVolume, deltaPct
+     * - bars: [{ label, value, active, isActivityOnly }]
+     */
+    getPeriodStats(history, period = 'week') {
+      const U = GymApp.utils;
+      const now = new Date();
+      const todayKey = U.toDateKey(now);
+      const list = history || [];
+
+      if (period === 'week') {
+        const mon = U.getWeekMonday(todayKey);
+        const prevMon = new Date(mon);
+        prevMon.setDate(mon.getDate() - 7);
+
+        const labels = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+        const bars = [];
+        let totalVolume = 0;
+        let prevVolume = 0;
+        const periodDurations = [];
+
+        for (let i = 0; i < 7; i++) {
+          const d = new Date(mon);
+          d.setDate(mon.getDate() + i);
+          const dk = U.toDateKey(d);
+          const daySessions = list.filter((s) => s.dateKey === dk);
+          const vol = daySessions.reduce((a, s) => a + (s.totalVolume || 0), 0);
+          daySessions.forEach((s) => {
+            if (s.durationMin > 0) periodDurations.push(s.durationMin);
+          });
+          totalVolume += vol;
+          bars.push({
+            label: labels[i],
+            value: roundStep(vol),
+            active: daySessions.length > 0,
+            isActivityOnly: daySessions.length > 0 && vol === 0,
+            isToday: dk === todayKey
+          });
+
+          const pd = new Date(prevMon);
+          pd.setDate(prevMon.getDate() + i);
+          const pdk = U.toDateKey(pd);
+          prevVolume += list
+            .filter((s) => s.dateKey === pdk)
+            .reduce((a, s) => a + (s.totalVolume || 0), 0);
+        }
+
+        const deltaPct =
+          prevVolume > 0 ? roundStep(((totalVolume - prevVolume) / prevVolume) * 100) : null;
+        const avgDurationMin = periodDurations.length
+          ? Math.round(periodDurations.reduce((a, b) => a + b, 0) / periodDurations.length)
+          : null;
+        return { totalVolume: roundStep(totalVolume), prevVolume: roundStep(prevVolume), deltaPct, avgDurationMin, bars };
+      }
+
+      if (period === 'month') {
+        const y = now.getFullYear();
+        const m = now.getMonth();
+        const daysInMonth = new Date(y, m + 1, 0).getDate();
+        const numWeeks = Math.ceil(daysInMonth / 7);
+        const bars = [];
+        let totalVolume = 0;
+        const periodDurations = [];
+
+        for (let w = 0; w < numWeeks; w++) {
+          const startDay = w * 7 + 1;
+          const endDay = Math.min(daysInMonth, (w + 1) * 7);
+          let wVol = 0;
+          let wCount = 0;
+          for (let day = startDay; day <= endDay; day++) {
+            const dk = `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            const daySessions = list.filter((s) => s.dateKey === dk);
+            wCount += daySessions.length;
+            wVol += daySessions.reduce((a, s) => a + (s.totalVolume || 0), 0);
+            daySessions.forEach((s) => {
+              if (s.durationMin > 0) periodDurations.push(s.durationMin);
+            });
+          }
+          totalVolume += wVol;
+          bars.push({
+            label: `S${w + 1}`,
+            value: roundStep(wVol),
+            active: wCount > 0,
+            isActivityOnly: wCount > 0 && wVol === 0
+          });
+        }
+
+        const prevMonthDate = new Date(y, m - 1, 1);
+        const py = prevMonthDate.getFullYear();
+        const pm = String(prevMonthDate.getMonth() + 1).padStart(2, '0');
+        const prevPrefix = `${py}-${pm}-`;
+        const prevVolume = list
+          .filter((s) => (s.dateKey || '').startsWith(prevPrefix))
+          .reduce((a, s) => a + (s.totalVolume || 0), 0);
+        const deltaPct =
+          prevVolume > 0 ? roundStep(((totalVolume - prevVolume) / prevVolume) * 100) : null;
+        const avgDurationMin = periodDurations.length
+          ? Math.round(periodDurations.reduce((a, b) => a + b, 0) / periodDurations.length)
+          : null;
+        return { totalVolume: roundStep(totalVolume), prevVolume: roundStep(prevVolume), deltaPct, avgDurationMin, bars };
+      }
+
+      // year
+      const y = now.getFullYear();
+      const monthLetters = ['E', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+      const bars = [];
+      let totalVolume = 0;
+      const periodDurations = [];
+      for (let m = 0; m < 12; m++) {
+        const prefix = `${y}-${String(m + 1).padStart(2, '0')}-`;
+        const mSessions = list.filter((s) => (s.dateKey || '').startsWith(prefix));
+        const mVol = mSessions.reduce((a, s) => a + (s.totalVolume || 0), 0);
+        mSessions.forEach((s) => {
+          if (s.durationMin > 0) periodDurations.push(s.durationMin);
+        });
+        totalVolume += mVol;
+        bars.push({
+          label: monthLetters[m],
+          value: roundStep(mVol),
+          active: mSessions.length > 0,
+          isActivityOnly: mSessions.length > 0 && mVol === 0,
+          isToday: m === now.getMonth()
+        });
+      }
+      const prevYearPrefix = `${y - 1}-`;
+      const prevVolume = list
+        .filter((s) => (s.dateKey || '').startsWith(prevYearPrefix))
+        .reduce((a, s) => a + (s.totalVolume || 0), 0);
+      const deltaPct =
+        prevVolume > 0 ? roundStep(((totalVolume - prevVolume) / prevVolume) * 100) : null;
+      const avgDurationMin = periodDurations.length
+        ? Math.round(periodDurations.reduce((a, b) => a + b, 0) / periodDurations.length)
+        : null;
+      return { totalVolume: roundStep(totalVolume), prevVolume: roundStep(prevVolume), deltaPct, avgDurationMin, bars };
+    },
+
+    /**
+     * Media de duración en minutos (por rutina concreta si hay historial, o general).
+     */
+    getAverageDuration(history, dayId = null) {
+      const list = (history || []).filter((s) => s.durationMin && s.durationMin > 0);
+      if (!list.length) return null;
+      if (dayId) {
+        const sameDay = list.filter((s) => s.dayId === dayId);
+        if (sameDay.length) {
+          return Math.round(sameDay.reduce((a, s) => a + s.durationMin, 0) / sameDay.length);
+        }
+      }
+      return Math.round(list.reduce((a, s) => a + s.durationMin, 0) / list.length);
+    },
+
+    /**
+     * Reto semanal (días únicos entrenados esta semana / 4) y racha en semanas consecutivas.
+     */
+    getWeeklyChallenge(history, goalDays = 4) {
+      const U = GymApp.utils;
+      const todayKey = U.toDateKey();
+      const currMonday = U.getWeekMonday(todayKey);
+
+      function countWeekDays(monDate) {
+        const set = new Set();
+        const startKey = U.toDateKey(monDate);
+        const endDate = new Date(monDate);
+        endDate.setDate(monDate.getDate() + 6);
+        const endKey = U.toDateKey(endDate);
+        (history || []).forEach((s) => {
+          if (s.dateKey >= startKey && s.dateKey <= endKey) {
+            set.add(s.dateKey);
+          }
+        });
+        return set.size;
+      }
+
+      const thisWeekDays = countWeekDays(currMonday);
+      let streakWeeks = 0;
+
+      // Si esta semana ya cumplió la meta, cuenta desde esta semana; si no, cuenta desde la semana pasada
+      let cursor = new Date(currMonday);
+      if (thisWeekDays >= goalDays) {
+        streakWeeks = 1;
+        cursor.setDate(cursor.getDate() - 7);
+      } else {
+        cursor.setDate(cursor.getDate() - 7);
+      }
+
+      for (let i = 0; i < 52; i++) {
+        if (countWeekDays(cursor) >= goalDays) {
+          streakWeeks += 1;
+          cursor.setDate(cursor.getDate() - 7);
+        } else {
+          break;
+        }
+      }
+
+      return { thisWeekDays, goalDays, streakWeeks };
     }
   };
 })();

@@ -19,6 +19,7 @@
   function createFreshState() {
     return {
       version: SCHEMA_VERSION,
+      userName: 'Adrián',
       routine: GymApp.createDefaultRoutine(),
       history: [],
       dailyLogs: {},
@@ -28,15 +29,16 @@
         activeDayId: detectInitialDayId(),
         selectedDateKey: GymApp.utils.toDateKey(),
         calendarMode: 'week',
+        progressPeriod: 'week',
         selectedExerciseId: 'wed_incline_db',
-        progressMetric: 'e1rm',
+        progressMetric: 'maxWeight',
         settingsDayId: 'wed'
       },
       prefs: {
         autoStartRest: true,
         soundEnabled: true,
-        autoFillEmptySets: false,
-        autoCollapseDone: true,
+        autoFillEmptySets: true,
+        autoCollapseDone: false,
         keepScreenAwake: true,
         defaultStepMode: 'exams'
       },
@@ -47,14 +49,31 @@
   }
 
   function migrateRoutineLinks(routine) {
-    // Asegura vínculo Mié↔Sáb en elevaciones laterales para backups/estados previos
     routine.forEach((day) => {
-      (day.exercises || []).forEach((ex) => {
+      (day.exercises || []).forEach((ex, idx) => {
         if (ex.id === 'wed_lat_raise' || ex.id === 'sat_lat_raise') {
           if (!ex.exerciseKey) ex.exerciseKey = 'lat_raise_cable_uni';
           if (!Array.isArray(ex.weightSteps)) ex.weightSteps = [5, 7.5, 9, 11.5, 14];
         }
-        if (ex.setupNote === undefined) ex.setupNote = '';
+        // Sustituye Cruces en polea por Aperturas con mancuernas en banco inclinado (30°) en Sábado
+        if (day.id === 'sat' && ex.id === 'sat_low_to_high_fly') {
+          day.exercises[idx] = {
+            id: 'sat_incline_db_fly',
+            type: 'strength',
+            name: 'Aperturas con mancuernas en banco inclinado (30°)',
+            sets: 3,
+            repMin: 12,
+            repMax: 15,
+            repSuffix: '',
+            restSec: 90,
+            initialLastRecord: '',
+            targetWeight: null,
+            unit: 'kg',
+            equipment: 'dumbbell',
+            incrementKg: 2.5,
+            note: ''
+          };
+        }
       });
     });
     return routine;
@@ -66,6 +85,7 @@
     const routine = Array.isArray(raw.routine) && raw.routine.length ? raw.routine : fresh.routine;
     return {
       version: SCHEMA_VERSION,
+      userName: typeof raw.userName === 'string' && raw.userName.trim() ? raw.userName : fresh.userName,
       routine: migrateRoutineLinks(routine),
       history: Array.isArray(raw.history) ? raw.history : [],
       dailyLogs: raw.dailyLogs && typeof raw.dailyLogs === 'object' ? raw.dailyLogs : {},

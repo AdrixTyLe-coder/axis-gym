@@ -1,15 +1,18 @@
 /* ==========================================================================
    js/views/train.js — Vista 1: ENTRENAR
-   Selector 4 días, RIR, tarjetas compactas, valores fantasma 1 toque,
-   steppers −/+ de reps, peso fijo, auto-colapsado, nota fija de máquina,
-   calibrado automático, temporizador integrado y copiar resumen.
+   - Cronómetro de sesión automático al marcar el primer check (Date.now()).
+   - Barra de progreso fina (3px) bajo el título del día.
+   - Check rápido adoptando el peso objetivo/placeholder sin reescribirlo.
+   - Auto-colapsado de ejercicios completados en fila compacta re-desplegable.
+   - Pastilla Desc interactiva al primer toque en iOS.
+   - Resumen previo limpio (3 bloques + botón "Guardar sesión") antes de guardar.
    ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 
-  const collapsedMap = {};
-  let activePlankTimer = null; // { exId, setIdx, startTime, intervalId }
+  let activePlankTimer = null;
   let sessionClockInterval = null;
+  const manualExpanded = {}; // Ejercicios completados desplegados manualmente para editar
 
   function ensureDraft(state, dayDef) {
     if (!state.drafts[dayDef.id]) {
@@ -36,17 +39,12 @@
           };
         }
       } else {
-        const existing = draft.exercises[ex.id];
         const planned = ex.sets || 3;
-        const untouched =
-          Array.isArray(existing) &&
-          !existing.some(
-            (r) => r.done || (r.weight !== '' && r.weight !== null) || (r.reps !== '' && r.reps !== null)
-          );
-        if (!Array.isArray(existing) || existing.length === 0 || (untouched && existing.length !== planned)) {
+        const existing = draft.exercises[ex.id];
+        if (!Array.isArray(existing) || existing.length !== planned) {
           const rows = [];
           for (let i = 0; i < planned; i++) {
-            rows.push({ weight: '', reps: '', done: false });
+            rows.push(existing && existing[i] ? existing[i] : { weight: '', reps: '', done: false });
           }
           draft.exercises[ex.id] = rows;
         }
@@ -54,6 +52,26 @@
     });
 
     return draft;
+  }
+
+  function startSessionClockIfNeeded(draft) {
+    if (!draft.startedAt) {
+      draft.startedAt = Date.now();
+      draft.active = true;
+      if (GymApp.wakeLock) GymApp.wakeLock.sync();
+    }
+  }
+
+  function getElapsedMinutes(startedAt) {
+    if (!startedAt) return 0;
+    return Math.max(0, Math.floor((Date.now() - startedAt) / 60000));
+  }
+
+  function formatHeaderCounter(draft, prog) {
+    if (draft && draft.startedAt) {
+      return `${getElapsedMinutes(draft.startedAt)} min · ${prog.done}/${prog.total}`;
+    }
+    return `${prog.done}/${prog.total}`;
   }
 
   function hasDayTrainedThisWeek(state, dayId) {
@@ -81,18 +99,6 @@
     return { done, total };
   }
 
-  function formatElapsed(startedAt) {
-    if (!startedAt) return '00:00';
-    const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-    const h = Math.floor(sec / 3600);
-    const m = Math.floor((sec % 3600) / 60);
-    const s = sec % 60;
-    if (h > 0) {
-      return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-    }
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  }
-
   function stopPlankTimerIfAny() {
     if (activePlankTimer) {
       clearInterval(activePlankTimer.intervalId);
@@ -108,12 +114,14 @@
         ? exState.recommendedWeight
         : lastSet && lastSet.weight !== null
           ? lastSet.weight
-          : null;
+          : exDef.targetWeight !== null && exDef.targetWeight !== undefined
+            ? exDef.targetWeight
+            : null;
     const ghostReps = lastSet && lastSet.reps !== null && lastSet.reps !== undefined ? lastSet.reps : null;
     return { ghostWeight, ghostReps };
   }
 
-  function renderFillBannerHtml(ex, rows) {
+  function renderFillPillHtml(ex, rows) {
     if (ex.type !== 'strength') return '';
     const U = GymApp.utils;
     const firstWeight = U.parseDecimal(rows[0] && rows[0].weight);
@@ -121,46 +129,65 @@
 
     if (firstWeight !== null && emptyFollowing > 0) {
       return `
-        <button type="button" class="fill-banner" data-action="fill-from-first" data-ex-id="${ex.id}">
-          <span>PESO FIJO: APLICAR ${U.escapeHtml(U.formatWeight(firstWeight, ex.unit || 'kg'))} A SERIES VACÍAS</span>
-          <span>[${emptyFollowing}]</span>
+        <button type="button" class="fill-pill num" data-action="fill-from-first" data-ex-id="${ex.id}">
+          Aplicar ${U.escapeHtml(U.formatWeight(firstWeight, ex.unit || 'kg'))} a las demás series
         </button>
       `;
     }
     return '';
   }
 
-  function renderExerciseCard(ex, idx, draft, history) {
+  function renderExerciseCard(ex, draft, history) {
     const U = GymApp.utils;
     if (ex.type === 'activity') {
       return renderActivityCard(ex, draft);
     }
 
     const exState = GymApp.engine.getExerciseState(ex, history, { includeLinked: true });
-    const evalObj = exState.evaluation || { status: 'neutral', badge: 'BASE' };
+    const evalObj = exState.evaluation;
     const rows = draft.exercises[ex.id] || [];
     const doneCount = rows.filter((r) => r.done).length;
     const isComplete = rows.length > 0 && doneCount === rows.length;
-    const isCollapsed = Boolean(collapsedMap[ex.id]);
+
+    // Auto-colapsado en una sola fila compacta cuando todas las series están marcadas
+    if (isComplete && !manualExpanded[ex.id]) {
+      return `
+        <button type="button" class="ex-collapsed-row" data-ex-card="${ex.id}" data-action="expand-ex" data-ex-id="${ex.id}" aria-expanded="false">
+          <span class="ex-collapsed-row__left">
+            <span class="ex-collapsed-row__check" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 13l4 4L19 7"></path>
+              </svg>
+            </span>
+            <span class="ex-collapsed-row__name">${U.escapeHtml(ex.name)}</span>
+          </span>
+          <span class="pill pill--ok num">${doneCount}/${rows.length}</span>
+        </button>
+      `;
+    }
 
     const recWeight = exState.recommendedWeight;
     const unit = ex.unit || 'kg';
-    const recLabel =
-      ex.type === 'time'
-        ? `${ex.repMin}–${ex.repMax} s`
-        : recWeight !== null && recWeight !== undefined
-          ? U.formatWeight(recWeight, unit)
-          : 'Pendiente';
+    const hasTarget = ex.type !== 'time' && recWeight !== null && recWeight !== undefined;
+    const hasLast = Boolean(exState.hasHistory || ex.initialLastRecord);
 
-    const allWeightsEmpty =
-      ex.type === 'strength' && rows.every((r) => U.parseDecimal(r.weight) === null);
+    let statusPillHtml = '';
+    if (exState.hasHistory && evalObj) {
+      if (evalObj.status === 'increase') {
+        statusPillHtml = `<span class="pill pill--lime">▲ Subir peso</span>`;
+      } else if (evalObj.status === 'fatigue') {
+        statusPillHtml = `<span class="pill pill--warn">Fatiga</span>`;
+      } else if (evalObj.status === 'stall') {
+        statusPillHtml = `<span class="pill pill--down">Estancado</span>`;
+      } else if (evalObj.status === 'progress') {
+        statusPillHtml = `<span class="pill pill--ok">Progresando</span>`;
+      }
+    }
 
-    const fillBannerHtml = renderFillBannerHtml(ex, rows);
-
-    const adviceHtml =
-      evalObj && evalObj.message
-        ? `<div class="ex-card__advice ex-card__advice--${evalObj.status}">${U.escapeHtml(evalObj.message)}</div>`
-        : '';
+    let signalLineHtml = '';
+    if (exState.hasHistory && evalObj && evalObj.message && evalObj.status !== 'progress') {
+      signalLineHtml = `<div class="ex-signal ex-signal--${evalObj.status}">${U.escapeHtml(evalObj.message)}</div>`;
+    }
 
     const setsHtml = rows
       .map((row, sIdx) => {
@@ -171,18 +198,18 @@
           const isTimingThis =
             activePlankTimer && activePlankTimer.exId === ex.id && activePlankTimer.setIdx === sIdx;
           const timerBtnLabel = isTimingThis
-            ? `${Math.floor((Date.now() - activePlankTimer.startTime) / 1000)}s · PARAR`
-            : 'CRONO';
+            ? `${Math.floor((Date.now() - activePlankTimer.startTime) / 1000)}s`
+            : 'Crono';
           const ph = ghostReps !== null ? `${ghostReps}s` : `${ex.repMin}–${ex.repMax}s`;
           return `
             <div class="set-row set-row--time ${doneClass}" data-ex-id="${ex.id}" data-set-idx="${sIdx}">
-              <div class="set-row__num">${sIdx + 1}</div>
+              <div class="set-num num">${sIdx + 1}</div>
               <input
                 type="text"
                 inputmode="numeric"
                 pattern="[0-9]*"
                 autocomplete="off"
-                class="set-input"
+                class="set-input num"
                 data-field="reps"
                 data-ex-id="${ex.id}"
                 data-set-idx="${sIdx}"
@@ -190,11 +217,11 @@
                 value="${U.escapeHtml(row.reps === '' || row.reps === null ? '' : String(row.reps))}"
                 aria-label="Serie ${sIdx + 1} segundos"
               />
-              <button type="button" class="set-timer-btn ${isTimingThis ? 'is-active' : ''}" data-action="toggle-plank-timer" data-ex-id="${ex.id}" data-set-idx="${sIdx}">
+              <button type="button" class="set-crono-btn num ${isTimingThis ? 'is-active' : ''}" data-action="toggle-plank-timer" data-ex-id="${ex.id}" data-set-idx="${sIdx}">
                 ${timerBtnLabel}
               </button>
               <button type="button" class="set-check" data-action="toggle-set" data-ex-id="${ex.id}" data-set-idx="${sIdx}" aria-label="Completar serie ${sIdx + 1}" aria-pressed="${row.done ? 'true' : 'false'}">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M5 13l4 4L19 7"></path>
                 </svg>
               </button>
@@ -202,7 +229,7 @@
           `;
         }
 
-        const weightPlaceholder = ghostWeight !== null ? U.formatInputWeight(ghostWeight) : 'kg';
+        const weightPlaceholder = ghostWeight !== null ? U.formatInputWeight(ghostWeight) : '—';
         const repsPlaceholder = ghostReps !== null ? String(ghostReps) : `${ex.repMin}–${ex.repMax}`;
         const weightVal =
           row.weight === '' || row.weight === null || row.weight === undefined
@@ -214,15 +241,15 @@
           row.reps === '' || row.reps === null || row.reps === undefined ? '' : String(row.reps);
 
         return `
-          <div class="set-row set-row--stepper ${doneClass}" data-ex-id="${ex.id}" data-set-idx="${sIdx}">
-            <div class="set-row__num">${sIdx + 1}</div>
+          <div class="set-row ${doneClass}" data-ex-id="${ex.id}" data-set-idx="${sIdx}">
+            <div class="set-num num">${sIdx + 1}</div>
             <input
               type="text"
               inputmode="decimal"
               autocomplete="off"
               autocorrect="off"
               spellcheck="false"
-              class="set-input"
+              class="set-input num"
               data-field="weight"
               data-ex-id="${ex.id}"
               data-set-idx="${sIdx}"
@@ -230,25 +257,21 @@
               value="${U.escapeHtml(weightVal)}"
               aria-label="Serie ${sIdx + 1} peso en ${U.escapeHtml(unit)}"
             />
-            <div class="rep-stepper">
-              <button type="button" class="rep-stepper__btn" data-action="step-reps" data-ex-id="${ex.id}" data-set-idx="${sIdx}" data-delta="-1" aria-label="Restar 1 repetición serie ${sIdx + 1}">−</button>
-              <input
-                type="text"
-                inputmode="numeric"
-                pattern="[0-9]*"
-                autocomplete="off"
-                class="set-input rep-stepper__input"
-                data-field="reps"
-                data-ex-id="${ex.id}"
-                data-set-idx="${sIdx}"
-                placeholder="${U.escapeHtml(repsPlaceholder)}"
-                value="${U.escapeHtml(repsVal)}"
-                aria-label="Serie ${sIdx + 1} repeticiones"
-              />
-              <button type="button" class="rep-stepper__btn" data-action="step-reps" data-ex-id="${ex.id}" data-set-idx="${sIdx}" data-delta="1" aria-label="Sumar 1 repetición serie ${sIdx + 1}">+</button>
-            </div>
+            <input
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              autocomplete="off"
+              class="set-input num"
+              data-field="reps"
+              data-ex-id="${ex.id}"
+              data-set-idx="${sIdx}"
+              placeholder="${U.escapeHtml(repsPlaceholder)}"
+              value="${U.escapeHtml(repsVal)}"
+              aria-label="Serie ${sIdx + 1} repeticiones"
+            />
             <button type="button" class="set-check" data-action="toggle-set" data-ex-id="${ex.id}" data-set-idx="${sIdx}" aria-label="Completar serie ${sIdx + 1}" aria-pressed="${row.done ? 'true' : 'false'}">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M5 13l4 4L19 7"></path>
               </svg>
             </button>
@@ -257,88 +280,45 @@
       })
       .join('');
 
-    const oneTapHint =
-      exState.hasHistory && doneCount < rows.length
-        ? `<div class="ghost-hint mono">1 TOQUE: pulsa ✓ para repetir la última serie o usa − / +</div>`
-        : '';
-
     return `
-      <article class="ex-card ${isComplete ? 'is-complete' : ''} ${isCollapsed ? 'is-collapsed' : ''}" data-ex-card="${ex.id}">
-        <button type="button" class="ex-card__head" data-action="toggle-collapse" data-ex-id="${ex.id}" aria-expanded="${!isCollapsed}">
-          <div class="ex-card__title-row">
-            <div>
-              <span class="ex-card__index">${String(idx + 1).padStart(2, '0')}</span>
-              <span class="ex-card__name">${U.escapeHtml(ex.name)}</span>
-            </div>
-            <svg class="ex-card__chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
-              <path d="M6 9l6 6 6-6"></path>
-            </svg>
-          </div>
-          <div class="ex-card__specs">
-            <span class="spec-chip">${U.escapeHtml(U.formatSpec(ex))}</span>
-            <span class="spec-chip spec-chip--rest">DESC ${U.escapeHtml(U.formatRest(ex.restSec))}</span>
-            <span class="spec-chip spec-chip--target">OBJ ${U.escapeHtml(recLabel)}</span>
+      <article class="ex-card ${isComplete ? 'is-complete' : ''}" data-ex-card="${ex.id}">
+        <div class="ex-card__top">
+          <h2 class="ex-card__name">${U.escapeHtml(ex.name)}</h2>
+          <div class="ex-card__right">
+            ${statusPillHtml}
             ${isComplete
-              ? `<span class="badge badge--progress">HECHO ${doneCount}/${rows.length}</span>`
-              : `<span class="badge badge--${evalObj.status}">${U.escapeHtml(evalObj.badge)}</span><span class="spec-chip" style="margin-left:auto;">${doneCount}/${rows.length}</span>`
+              ? `<button type="button" class="pill pill--ok num ex-fold-btn" data-action="collapse-ex" data-ex-id="${ex.id}" aria-label="Plegar ejercicio">${doneCount}/${rows.length}</button>`
+              : `<span class="pill pill--neutral num">${doneCount}/${rows.length}</span>`
             }
           </div>
-        </button>
-
-        <div class="ex-card__meta">
-          <div class="ex-card__meta-row">
-            <span>ÚLTIMO REGISTRO:</span>
-            <span class="mono" style="color:var(--text-primary);">${U.escapeHtml(exState.lastRecordText)}</span>
-          </div>
-          ${ex.setupNote ? `<div class="ex-card__setup-pill" data-setup-pill="${ex.id}">AJUSTE: ${U.escapeHtml(ex.setupNote)}</div>` : `<div class="ex-card__setup-pill" data-setup-pill="${ex.id}" hidden></div>`}
-          ${ex.note ? `<div class="ex-card__note">NOTA: ${U.escapeHtml(ex.note)}</div>` : ''}
-          ${adviceHtml}
         </div>
 
-        <div class="ex-card__body">
-          <div data-fill-slot="${ex.id}">${fillBannerHtml}</div>
-
-          ${allWeightsEmpty && recWeight !== null && recWeight !== undefined ? `
-            <button type="button" class="btn btn--outline btn--sm btn--full mono" data-load-target-btn="${ex.id}" data-action="load-target-weight" data-ex-id="${ex.id}" data-weight="${recWeight}">
-              CARGAR PESO OBJETIVO (${U.escapeHtml(U.formatWeight(recWeight, unit))}) EN TODAS LAS SERIES
-            </button>
-          ` : ''}
-
-          ${oneTapHint}
-
-          <div class="sets-grid-head ${ex.type === 'time' ? 'sets-grid-head--time' : 'sets-grid-head--stepper'}">
-            <span style="text-align:center;">SER</span>
-            <span style="text-align:center;">${ex.type === 'time' ? 'SEGUNDOS' : U.escapeHtml(unit.toUpperCase())}</span>
-            <span style="text-align:center;">${ex.type === 'time' ? 'CRONO' : 'REPS (− / +)'}</span>
-            <span style="text-align:center;">OK</span>
-          </div>
-
-          ${setsHtml}
-
-          <div class="setup-inline">
-            <label class="field-label" for="setup-note-${ex.id}">Ajuste fijo de máquina / variante</label>
-            <input
-              id="setup-note-${ex.id}"
-              type="text"
-              class="field-input setup-inline__input"
-              data-setup-note-ex="${ex.id}"
-              placeholder="Ej. Asiento pos. 4 · Hack / Polea altura 6"
-              value="${U.escapeHtml(ex.setupNote || '')}"
-            />
-          </div>
-
-          <div class="ex-card__footer">
-            <button type="button" class="btn btn--ghost btn--sm mono" data-action="start-ex-rest" data-rest="${ex.restSec}" data-label="${U.escapeHtml(ex.name)}">
-              DESCANSO ${U.escapeHtml(U.formatRest(ex.restSec))}
-            </button>
-            <div style="display:flex;gap:6px;">
-              ${rows.length > 1 ? `
-                <button type="button" class="btn btn--ghost btn--sm mono" data-action="remove-set" data-ex-id="${ex.id}">- SERIE</button>
-              ` : ''}
-              <button type="button" class="btn btn--ghost btn--sm mono" data-action="add-set" data-ex-id="${ex.id}">+ SERIE</button>
-            </div>
-          </div>
+        <div class="ex-card__spec-line num">
+          <span>${U.escapeHtml(U.formatSpec(ex))}</span>
+          <span class="ex-spec-dot">·</span>
+          <button type="button" class="ex-rest-link num" data-rest-trigger="${ex.restSec}" data-rest-label="${U.escapeHtml(ex.name)}">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <circle cx="12" cy="13" r="8"></circle>
+              <path d="M12 9v4l2 1.5"></path>
+            </svg>
+            Desc ${U.escapeHtml(U.formatRest(ex.restSec))}
+          </button>
+          ${hasTarget ? `<span class="ex-spec-dot">·</span><span class="ex-obj-val">Obj: ${U.escapeHtml(U.formatWeight(recWeight, unit))}</span>` : ''}
         </div>
+
+        ${hasLast ? `<div class="ex-last-line num">Último: <span>${U.escapeHtml(exState.lastRecordText)}</span></div>` : ''}
+        ${signalLineHtml}
+
+        <div data-fill-slot="${ex.id}">${renderFillPillHtml(ex, rows)}</div>
+
+        <div class="sets-head ${ex.type === 'time' ? 'sets-head--time' : ''}">
+          <span style="text-align:center;">Serie</span>
+          <span style="text-align:center;">${ex.type === 'time' ? 'Seg' : U.escapeHtml(unit)}</span>
+          <span style="text-align:center;">${ex.type === 'time' ? 'Crono' : 'Reps'}</span>
+          <span style="text-align:center;">✓</span>
+        </div>
+
+        ${setsHtml}
       </article>
     `;
   }
@@ -353,12 +333,11 @@
       note: ''
     };
     const isPool = ex.activityType === 'pool';
-    const isPadel = ex.activityType === 'padel';
 
     const energyButtons = [1, 2, 3, 4, 5]
       .map(
         (n) => `
-        <button type="button" class="energy-btn ${Number(act.energy) === n ? 'is-active' : ''}" data-action="set-act-energy" data-ex-id="${ex.id}" data-val="${n}">
+        <button type="button" class="energy-btn num ${Number(act.energy) === n ? 'is-active' : ''}" data-action="set-act-energy" data-ex-id="${ex.id}" data-val="${n}">
           ${n}
         </button>
       `
@@ -369,24 +348,23 @@
       <article class="activity-card ${act.done ? 'is-done' : ''}" data-act-card="${ex.id}">
         <div class="activity-head">
           <div>
-            <div class="kicker">${isPool ? 'BLOQUE ACUÁTICO' : 'ACTIVIDAD DEPORTIVA'}${ex.optional ? ' · OPCIONAL' : ''}</div>
-            <div class="ex-card__name" style="margin-top:2px;">${U.escapeHtml(ex.name)}</div>
-            <div class="session-header__subtitle">${U.escapeHtml(ex.description || '')} · <span class="mono">${U.escapeHtml(ex.targetLabel || '')}</span></div>
+            <h2 class="ex-card__name">${U.escapeHtml(ex.name)}</h2>
+            <div class="label-sm num" style="margin-top:2px;">${U.escapeHtml(ex.targetLabel || '')}${ex.optional ? ' · Opcional' : ''}</div>
           </div>
-          <button type="button" class="btn ${act.done ? 'btn--primary' : 'btn--outline'} btn--sm mono" data-action="toggle-act-done" data-ex-id="${ex.id}">
-            ${act.done ? 'COMPLETADO' : 'MARCAR OK'}
+          <button type="button" class="btn ${act.done ? 'btn--primary' : 'btn--subtle'}" style="padding:0 16px;" data-action="toggle-act-done" data-ex-id="${ex.id}">
+            ${act.done ? 'Hecho' : 'Marcar'}
           </button>
         </div>
 
-        <div class="activity-grid">
+        <div class="grid-2">
           <div>
-            <label class="field-label" for="act-min-${ex.id}">Tiempo (min)</label>
+            <label class="label-sm" for="act-min-${ex.id}" style="display:block;margin-bottom:6px;">Minutos</label>
             <input
               id="act-min-${ex.id}"
               type="text"
               inputmode="numeric"
               pattern="[0-9]*"
-              class="field-input mono"
+              class="field-input num"
               data-act-field="minutes"
               data-ex-id="${ex.id}"
               placeholder="${ex.defaultMinutes || 30}"
@@ -395,140 +373,91 @@
           </div>
           ${isPool ? `
             <div>
-              <label class="field-label" for="act-m-${ex.id}">Metros (m)</label>
+              <label class="label-sm" for="act-m-${ex.id}" style="display:block;margin-bottom:6px;">Metros</label>
               <input
                 id="act-m-${ex.id}"
                 type="text"
                 inputmode="numeric"
                 pattern="[0-9]*"
-                class="field-input mono"
+                class="field-input num"
                 data-act-field="meters"
                 data-ex-id="${ex.id}"
-                placeholder="Ej. 1000"
+                placeholder="1000"
                 value="${U.escapeHtml(act.meters === null || act.meters === undefined ? '' : String(act.meters))}"
               />
             </div>
           ` : `
             <div>
-              <label class="field-label">Referencia</label>
-              <div class="field-input mono" style="display:flex;align-items:center;color:var(--text-secondary);">${U.escapeHtml(ex.targetLabel || '60 min')}</div>
+              <span class="label-sm" style="display:block;margin-bottom:6px;">Objetivo</span>
+              <div class="field-input num" style="display:flex;align-items:center;color:var(--text-secondary);">${U.escapeHtml(ex.targetLabel || '60 min')}</div>
             </div>
           `}
         </div>
 
         <div>
-          <span class="field-label">Energía / Sensaciones (1 = muy baja · 5 = excelente)</span>
+          <span class="label-sm" style="display:block;margin-bottom:6px;">Energía (1–5)</span>
           <div class="energy-scale">${energyButtons}</div>
         </div>
 
-        <div>
-          <label class="field-label" for="act-note-${ex.id}">Nota rápida ${isPadel ? '(sensaciones, piernas, carga)' : '(estilo, ritmo, sensaciones)'}</label>
-          <textarea
-            id="act-note-${ex.id}"
-            class="field-textarea"
-            data-act-field="note"
-            data-ex-id="${ex.id}"
-            placeholder="Anota sensaciones técnicas o nivel de fatiga..."
-          >${U.escapeHtml(act.note || '')}</textarea>
-        </div>
+        <textarea
+          class="field-textarea"
+          data-act-field="note"
+          data-ex-id="${ex.id}"
+          placeholder="Nota rápida..."
+          aria-label="Nota rápida"
+        >${U.escapeHtml(act.note || '')}</textarea>
       </article>
     `;
   }
 
-  function showSummaryModal(record) {
+  /**
+   * Modal compacto PREVIO al guardado con solo 3 bloques claros:
+   * 1. Duración (con comparativa vs media si existen sesiones previas)
+   * 2. Volumen total movido (con ▲ / ▼ frente a la última sesión del mismo día)
+   * 3. Ejercicios listos para subir peso (si aplica)
+   * Botón principal pill verde lima: "Guardar sesión"
+   */
+  function showFinishConfirmModal(dayDef, record, avgDurationPrev) {
     const U = GymApp.utils;
     const modal = document.getElementById('modal-root');
     if (!modal) return;
 
-    let deltaHtml = '<span class="mono text-muted">BASE INICIAL</span>';
-    if (record.volumeDeltaPct !== null && record.volumeDeltaPct !== undefined) {
-      const sign = record.volumeDeltaPct > 0 ? '+' : '';
-      const cls = record.volumeDeltaPct >= 0 ? 'text-ok' : 'text-warn';
-      deltaHtml = `<span class="mono ${cls}">${sign}${U.formatNum(record.volumeDeltaPct, 1)}% vs última</span>`;
+    // Bloque 1: Duración + comparativa vs media
+    let durSubHtml = '';
+    if (avgDurationPrev !== null && avgDurationPrev !== undefined) {
+      const diff = record.durationMin - avgDurationPrev;
+      if (diff === 0) {
+        durSubHtml = `<span class="pill pill--neutral num">Media ${avgDurationPrev} min</span>`;
+      } else {
+        const sign = diff > 0 ? '+' : '';
+        durSubHtml = `<span class="pill pill--neutral num">${sign}${diff} min vs media</span>`;
+      }
     }
 
+    // Bloque 2: Volumen + indicador ▲ / ▼ frente a última sesión del mismo día
+    let volPillHtml = '<span class="pill pill--neutral">Primera</span>';
+    if (record.volumeDeltaPct !== null && record.volumeDeltaPct !== undefined) {
+      if (record.volumeDeltaPct > 0) {
+        volPillHtml = `<span class="pill pill--up num">▲ +${U.formatNum(record.volumeDeltaPct, 0)}%</span>`;
+      } else if (record.volumeDeltaPct < 0) {
+        volPillHtml = `<span class="pill pill--down num">▼ ${U.formatNum(record.volumeDeltaPct, 0)}%</span>`;
+      } else {
+        volPillHtml = `<span class="pill pill--neutral">= Igual</span>`;
+      }
+    }
+
+    // Bloque 3: Listos para subir peso (solo si aplica)
     const increaseHtml = record.readyToIncrease.length
       ? `
         <div class="stack-sm">
-          <div class="kicker text-accent">LISTOS PARA SUBIR PESO (${record.readyToIncrease.length})</div>
+          <div class="label-sm text-accent">Listos para subir peso</div>
           <div class="summary-list">
             ${record.readyToIncrease
               .map(
                 (item) => `
               <div class="summary-item summary-item--accent">
-                <div style="font-size:13px;font-weight:700;">${U.escapeHtml(item.name)}</div>
-                <span class="badge badge--increase">${U.escapeHtml(item.shortAction)}</span>
-              </div>
-            `
-              )
-              .join('')}
-          </div>
-        </div>
-      `
-      : `
-        <div class="summary-item">
-          <span class="kicker">SUBIDAS DE PESO</span>
-          <span class="mono text-muted" style="font-size:12px;">Mantener cargas actuales</span>
-        </div>
-      `;
-
-    const calibratedHtml =
-      record.calibrated && record.calibrated.length
-        ? `
-        <div class="stack-sm">
-          <div class="kicker text-ok">CALIBRADOS AUTOMÁTICAMENTE (${record.calibrated.length})</div>
-          <div class="summary-list">
-            ${record.calibrated
-              .map(
-                (c) => `
-              <div class="summary-item">
-                <span style="font-size:13px;font-weight:600;">${U.escapeHtml(c.name)}</span>
-                <span class="badge badge--progress">BASE ${U.escapeHtml(U.formatWeight(c.weight, c.unit))}</span>
-              </div>
-            `
-              )
-              .join('')}
-          </div>
-        </div>
-      `
-        : '';
-
-    const alertsHtml = record.alerts.length
-      ? `
-        <div class="stack-sm">
-          <div class="kicker text-warn">DIAGNÓSTICOS DE ATENCIÓN (${record.alerts.length})</div>
-          <div class="summary-list">
-            ${record.alerts
-              .map(
-                (a) => `
-              <div class="summary-item" style="flex-direction:column;align-items:flex-start;gap:4px;">
-                <div class="row-between" style="width:100%;">
-                  <strong style="font-size:13px;">${U.escapeHtml(a.name)}</strong>
-                  <span class="badge badge--${a.status}">${U.escapeHtml(a.badge)}</span>
-                </div>
-                <span style="font-size:12px;color:var(--text-secondary);">${U.escapeHtml(a.message)}</span>
-              </div>
-            `
-              )
-              .join('')}
-          </div>
-        </div>
-      `
-      : '';
-
-    const activitiesHtml = record.activities.length
-      ? `
-        <div class="stack-sm">
-          <div class="kicker">ACTIVIDADES REGISTRADAS</div>
-          <div class="summary-list">
-            ${record.activities
-              .map(
-                (act) => `
-              <div class="summary-item">
-                <span style="font-size:13px;font-weight:600;">${U.escapeHtml(act.name)}</span>
-                <span class="mono text-accent" style="font-size:12px;">
-                  ${act.minutes ? `${act.minutes} min` : 'OK'}${act.meters ? ` · ${act.meters} m` : ''}${act.energy ? ` · E${act.energy}/5` : ''}
-                </span>
+                <strong style="font-size:13.5px;">${U.escapeHtml(item.name)}</strong>
+                <span class="pill pill--lime num">${U.escapeHtml(item.shortAction)}</span>
               </div>
             `
               )
@@ -540,61 +469,85 @@
 
     modal.innerHTML = `
       <div class="modal-sheet">
-        <div class="modal-sheet__header">
-          <div>
-            <div class="kicker text-accent">SESIÓN GUARDADA EN HISTORIAL</div>
-            <h2 class="section-title" style="margin-top:2px;">${U.escapeHtml(record.dayDow)} · ${U.escapeHtml(record.dayTitle)}</h2>
-            <div class="kicker" style="margin-top:2px;">${U.escapeHtml(U.formatDateShort(record.dateKey))} · ${record.durationMin} MIN</div>
-          </div>
+        <div class="row-between">
+          <h2 class="title-lg">${U.escapeHtml(record.dayTitle)}</h2>
+          <button type="button" class="modal-close-x" id="btn-cancel-finish" aria-label="Seguir entrenando">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12"></path>
+            </svg>
+          </button>
         </div>
 
-        <div class="summary-kpi-row">
-          <div class="kpi-box">
-            <span class="kpi-box__label">VOLUMEN TOTAL</span>
-            <span class="kpi-box__value kpi-box__value--accent">${U.escapeHtml(U.formatNum(record.totalVolume, 1))} kg</span>
+        <div class="stat-pair">
+          <div class="stat-tile">
+            <div class="stat-tile__label">Duración</div>
+            <div class="stat-tile__val num">${record.durationMin} min</div>
+            ${durSubHtml ? `<div style="margin-top:6px;">${durSubHtml}</div>` : ''}
           </div>
-          <div class="kpi-box">
-            <span class="kpi-box__label">VS ÚLTIMA SESIÓN</span>
-            <span class="kpi-box__value" style="font-size:13px;">${deltaHtml}</span>
-          </div>
-        </div>
-
-        <div class="summary-kpi-row">
-          <div class="kpi-box">
-            <span class="kpi-box__label">SERIES COMPLETADAS</span>
-            <span class="kpi-box__value">${record.completedSetsTotal}</span>
-          </div>
-          <div class="kpi-box">
-            <span class="kpi-box__label">EJERCICIOS</span>
-            <span class="kpi-box__value">${record.exercises.length}</span>
+          <div class="stat-tile">
+            <div class="stat-tile__label">Volumen</div>
+            <div class="stat-tile__val stat-tile__val--accent num">${U.escapeHtml(U.formatNum(record.totalVolume, 0))} kg</div>
+            <div style="margin-top:6px;">${volPillHtml}</div>
           </div>
         </div>
 
         ${increaseHtml}
-        ${calibratedHtml}
-        ${alertsHtml}
-        ${activitiesHtml}
 
-        <div class="stack-sm">
-          <button type="button" class="btn btn--outline btn--full mono" id="btn-copy-summary">COPIAR RESUMEN (NOTAS)</button>
-          <button type="button" class="btn btn--primary btn--full" id="btn-close-summary">CERRAR Y ACTUALIZAR OBJETIVOS</button>
-        </div>
+        <button type="button" class="btn btn--primary btn--full" id="btn-confirm-save">Guardar sesión</button>
       </div>
     `;
     modal.hidden = false;
 
-    const copyBtn = document.getElementById('btn-copy-summary');
-    if (copyBtn) {
-      copyBtn.addEventListener('click', () => {
-        GymApp.copyText(GymApp.engine.formatSessionPlainText(record));
+    const cancelBtn = document.getElementById('btn-cancel-finish');
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', () => {
+        modal.hidden = true;
+        modal.innerHTML = '';
       });
     }
 
-    const closeBtn = document.getElementById('btn-close-summary');
-    if (closeBtn) {
-      closeBtn.addEventListener('click', () => {
+    const confirmBtn = document.getElementById('btn-confirm-save');
+    if (confirmBtn) {
+      confirmBtn.addEventListener('click', () => {
+        const state = GymApp.state;
+        state.history.push(record);
+
+        if (record.calibrated && record.calibrated.length) {
+          record.calibrated.forEach((c) => {
+            const targetEx = dayDef.exercises.find((x) => x.id === c.exerciseId);
+            if (targetEx) targetEx.targetWeight = c.weight;
+          });
+        }
+
+        if (record.activities.length > 0) {
+          const dk = record.dateKey;
+          if (!state.dailyLogs[dk]) {
+            state.dailyLogs[dk] = {
+              steps: 0,
+              stepMode: state.prefs.defaultStepMode || 'exams',
+              pool: false,
+              padel: false,
+              bodyWeight: null
+            };
+          }
+          record.activities.forEach((a) => {
+            if (a.activityType === 'pool') state.dailyLogs[dk].pool = true;
+            if (a.activityType === 'padel') state.dailyLogs[dk].padel = true;
+          });
+        }
+
+        delete state.drafts[dayDef.id];
+        dayDef.exercises.forEach((ex) => {
+          delete manualExpanded[ex.id];
+        });
+        GymApp.timer.stop(true);
+        GymApp.save();
+        if (GymApp.wakeLock) GymApp.wakeLock.sync();
+
         modal.hidden = true;
         modal.innerHTML = '';
+        GymApp.render();
+        GymApp.toast('Sesión guardada');
       });
     }
   }
@@ -615,7 +568,7 @@
           const trained = hasDayTrainedThisWeek(state, d.id);
           return `
             <button type="button" class="day-pill ${active}" data-action="select-day" data-day-id="${d.id}">
-              ${trained ? '<span class="day-pill__dot" title="Registrado esta semana"></span>' : ''}
+              ${trained ? '<span class="day-pill__dot"></span>' : ''}
               <span class="day-pill__dow">${U.escapeHtml(d.dow)}</span>
               <span class="day-pill__name">${U.escapeHtml(d.shortLabel)}</span>
             </button>
@@ -624,43 +577,23 @@
         .join('');
 
       const exercisesHtml = dayDef.exercises
-        .map((ex, idx) => renderExerciseCard(ex, idx, draft, state.history))
+        .map((ex) => renderExerciseCard(ex, draft, state.history))
         .join('');
 
       container.innerHTML = `
         <section class="day-strip" aria-label="Días de rutina">${dayStripHtml}</section>
 
-        <section class="card session-header ${draft.active ? 'card--accent-border' : ''}">
-          <div class="session-header__top">
-            <div>
-              <div class="kicker">${U.escapeHtml(dayDef.dow)} · SERIES RECTAS ESTRICTAS</div>
-              <h1 class="section-title">${U.escapeHtml(dayDef.title)}</h1>
-              <p class="session-header__subtitle">${U.escapeHtml(dayDef.subtitle)}</p>
+        <div class="day-header-wrap">
+          <div class="day-heading">
+            <h1 class="title-lg">${U.escapeHtml(dayDef.title)}</h1>
+            <div class="day-heading__meta">
+              <span class="pill ${prog.done > 0 && prog.done === prog.total ? 'pill--ok' : 'pill--neutral'} num" id="day-session-counter">${formatHeaderCounter(draft, prog)}</span>
             </div>
-            ${draft.active ? `<span class="session-clock" id="session-live-clock">${formatElapsed(draft.startedAt)}</span>` : ''}
           </div>
-
-          <div class="rir-banner">
-            <strong>REGLA</strong>${U.escapeHtml(dayDef.rirRule)}
+          <div class="day-progress-bar" aria-hidden="true">
+            <div class="day-progress-bar__fill" style="width:${pct}%;"></div>
           </div>
-
-          <div class="session-progress-bar">
-            <span>PROGRESO</span>
-            <div class="progress-track">
-              <div class="progress-track__fill ${pct === 100 ? 'progress-track__fill--ok' : ''}" style="width:${pct}%;"></div>
-            </div>
-            <span>${prog.done}/${prog.total}</span>
-          </div>
-
-          <div class="session-header__cta">
-            ${draft.active ? `
-              <button type="button" class="btn btn--primary" data-action="finish-session">FINALIZAR SESIÓN</button>
-              <button type="button" class="btn btn--ghost btn--compact" data-action="discard-draft">LIMPIAR</button>
-            ` : `
-              <button type="button" class="btn btn--primary btn--full" style="grid-column:1/-1;" data-action="start-session">INICIAR SESIÓN</button>
-            `}
-          </div>
-        </section>
+        </div>
 
         <section class="exercise-list" aria-label="Ejercicios del día">
           ${exercisesHtml}
@@ -668,66 +601,59 @@
 
         <section style="padding-top:4px;">
           <button type="button" class="btn btn--primary btn--full" data-action="finish-session">
-            FINALIZAR Y GUARDAR SESIÓN
+            Finalizar entreno
           </button>
         </section>
       `;
 
+      // Actualiza el tiempo transcurrido en cabecera con Date.now() (sin congelarse en segundo plano)
       if (sessionClockInterval) clearInterval(sessionClockInterval);
-      if (draft.active) {
-        sessionClockInterval = window.setInterval(() => {
-          const el = document.getElementById('session-live-clock');
+      if (draft.startedAt) {
+        const updateClockText = () => {
+          const el = document.getElementById('day-session-counter');
           if (!el) {
             clearInterval(sessionClockInterval);
             return;
           }
-          el.textContent = formatElapsed(draft.startedAt);
-        }, 1000);
+          const currState = GymApp.state;
+          const currDay = currState.routine.find((d) => d.id === currState.ui.activeDayId);
+          const currDraft = currDay && currState.drafts[currDay.id];
+          if (!currDraft || !currDraft.startedAt) return;
+          el.textContent = formatHeaderCounter(currDraft, getProgressStats(currDay, currDraft));
+        };
+        sessionClockInterval = window.setInterval(updateClockText, 15000);
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) updateClockText();
+        }, { once: true });
       }
     },
 
     bindEvents(container) {
       const U = GymApp.utils;
 
-      // Live input saving without losing iOS Safari keyboard focus
+      // Primer toque instantáneo para la pastilla Desc dentro de cada tarjeta
+      container.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const restBtn = e.target.closest('[data-rest-trigger]');
+        if (!restBtn) return;
+        e.preventDefault();
+        if (document.activeElement && document.activeElement.blur) {
+          try {
+            document.activeElement.blur();
+          } catch (_) {}
+        }
+        const restSec = parseInt(restBtn.dataset.restTrigger, 10) || 90;
+        const label = restBtn.dataset.restLabel || 'Descanso';
+        GymApp.timer.start(restSec, label, true);
+      });
+
+      // Guardado en vivo sin perder el foco del teclado iOS (NO arranca cronómetro hasta marcar el primer ✓)
       container.addEventListener('input', (e) => {
         const state = GymApp.state;
         const dayDef = state.routine.find((d) => d.id === state.ui.activeDayId);
         if (!dayDef) return;
         const draft = ensureDraft(state, dayDef);
 
-        // Persistent machine / setup note
-        const setupInput = e.target.closest('[data-setup-note-ex]');
-        if (setupInput) {
-          const exId = setupInput.dataset.setupNoteEx;
-          const exDef = dayDef.exercises.find((x) => x.id === exId);
-          if (!exDef) return;
-          const val = setupInput.value;
-          exDef.setupNote = val;
-          // Sincroniza nota de ajuste si el ejercicio está vinculado entre días (ej. Elevaciones laterales Mié↔Sáb)
-          if (exDef.exerciseKey) {
-            state.routine.forEach((d) => {
-              (d.exercises || []).forEach((other) => {
-                if (other.exerciseKey === exDef.exerciseKey) {
-                  other.setupNote = val;
-                }
-              });
-            });
-          }
-          const pill = container.querySelector(`[data-setup-pill="${exId}"]`);
-          if (pill) {
-            if (val.trim()) {
-              pill.hidden = false;
-              pill.textContent = `AJUSTE: ${val.trim()}`;
-            } else {
-              pill.hidden = true;
-            }
-          }
-          GymApp.save();
-          return;
-        }
-
-        // Set weight/reps input
         const setInput = e.target.closest('.set-input');
         if (setInput) {
           const exId = setInput.dataset.exId;
@@ -736,22 +662,12 @@
           const rows = draft.exercises[exId];
           if (!rows || !rows[setIdx]) return;
 
-          if (!draft.active) {
-            draft.active = true;
-            draft.startedAt = Date.now();
-            if (GymApp.wakeLock) GymApp.wakeLock.sync();
-          }
-
           if (field === 'weight') {
             rows[setIdx].weight = setInput.value;
             const exDef = dayDef.exercises.find((x) => x.id === exId);
             const slot = container.querySelector(`[data-fill-slot="${exId}"]`);
             if (slot && exDef) {
-              slot.innerHTML = renderFillBannerHtml(exDef, rows);
-            }
-            const loadBtn = container.querySelector(`[data-load-target-btn="${exId}"]`);
-            if (loadBtn) {
-              loadBtn.hidden = rows.some((r) => U.parseDecimal(r.weight) !== null);
+              slot.innerHTML = renderFillPillHtml(exDef, rows);
             }
           } else if (field === 'reps') {
             rows[setIdx].reps = setInput.value;
@@ -760,7 +676,6 @@
           return;
         }
 
-        // Activity fields (minutes, meters, note)
         const actInput = e.target.closest('[data-act-field]');
         if (actInput) {
           const exId = actInput.dataset.exId;
@@ -771,46 +686,10 @@
           } else {
             draft.activities[exId][field] = actInput.value;
           }
-          if (!draft.active) {
-            draft.active = true;
-            draft.startedAt = Date.now();
-            if (GymApp.wakeLock) GymApp.wakeLock.sync();
-          }
           GymApp.save();
         }
       });
 
-      // Optional automatic empty-set fill on Set 1 blur when pref enabled
-      container.addEventListener('change', (e) => {
-        const state = GymApp.state;
-        const setInput = e.target.closest('.set-input[data-field="weight"]');
-        if (!setInput) return;
-        const setIdx = parseInt(setInput.dataset.setIdx, 10);
-        if (setIdx !== 0 || !state.prefs.autoFillEmptySets) return;
-
-        const dayDef = state.routine.find((d) => d.id === state.ui.activeDayId);
-        if (!dayDef) return;
-        const draft = ensureDraft(state, dayDef);
-        const exId = setInput.dataset.exId;
-        const rows = draft.exercises[exId];
-        const val = U.parseDecimal(setInput.value);
-        if (val === null || !rows) return;
-
-        let changed = false;
-        for (let i = 1; i < rows.length; i++) {
-          if (U.parseDecimal(rows[i].weight) === null) {
-            rows[i].weight = U.formatInputWeight(val);
-            changed = true;
-          }
-        }
-        if (changed) {
-          GymApp.save();
-          GymApp.render();
-          GymApp.toast(`Peso fijo ${U.formatInputWeight(val)} aplicado a series vacías`);
-        }
-      });
-
-      // Click delegation
       container.addEventListener('click', (e) => {
         const state = GymApp.state;
         const btn = e.target.closest('[data-action]');
@@ -828,32 +707,14 @@
           return;
         }
 
-        if (action === 'start-session') {
-          draft.active = true;
-          draft.startedAt = Date.now();
-          GymApp.save();
-          if (GymApp.wakeLock) GymApp.wakeLock.sync();
+        if (action === 'expand-ex') {
+          manualExpanded[btn.dataset.exId] = true;
           GymApp.render();
-          GymApp.toast(`Sesión iniciada: ${dayDef.dow} · ${dayDef.shortLabel}`);
           return;
         }
 
-        if (action === 'discard-draft') {
-          stopPlankTimerIfAny();
-          delete state.drafts[dayDef.id];
-          dayDef.exercises.forEach((ex) => {
-            delete collapsedMap[ex.id];
-          });
-          GymApp.save();
-          if (GymApp.wakeLock) GymApp.wakeLock.sync();
-          GymApp.render();
-          GymApp.toast('Borrador reiniciado');
-          return;
-        }
-
-        if (action === 'toggle-collapse') {
-          const exId = btn.dataset.exId;
-          collapsedMap[exId] = !collapsedMap[exId];
+        if (action === 'collapse-ex') {
+          delete manualExpanded[btn.dataset.exId];
           GymApp.render();
           return;
         }
@@ -872,61 +733,6 @@
           }
           GymApp.save();
           GymApp.render();
-          GymApp.toast(`Peso fijo (${formatted}) copiado a series vacías`);
-          return;
-        }
-
-        if (action === 'load-target-weight') {
-          const exId = btn.dataset.exId;
-          const weightVal = parseFloat(btn.dataset.weight);
-          const rows = draft.exercises[exId];
-          if (!rows || !Number.isFinite(weightVal)) return;
-          const formatted = U.formatInputWeight(weightVal);
-          rows.forEach((r) => {
-            r.weight = formatted;
-          });
-          if (!draft.active) {
-            draft.active = true;
-            draft.startedAt = Date.now();
-            if (GymApp.wakeLock) GymApp.wakeLock.sync();
-          }
-          GymApp.save();
-          GymApp.render();
-          return;
-        }
-
-        // Micro-stepper − / + reps sin abrir teclado iOS
-        if (action === 'step-reps') {
-          const exId = btn.dataset.exId;
-          const setIdx = parseInt(btn.dataset.setIdx, 10);
-          const delta = parseInt(btn.dataset.delta, 10) || 0;
-          const exDef = dayDef.exercises.find((x) => x.id === exId);
-          const rows = draft.exercises[exId];
-          if (!exDef || !rows || !rows[setIdx]) return;
-
-          const row = rows[setIdx];
-          const current = U.parseIntSafe(row.reps);
-          let nextVal;
-          if (current !== null) {
-            nextVal = Math.max(1, current + delta);
-          } else {
-            const exState = GymApp.engine.getExerciseState(exDef, state.history, { includeLinked: true });
-            const { ghostReps } = getGhostForSet(exDef, exState, setIdx);
-            const base = ghostReps !== null ? ghostReps : exDef.repMin || 8;
-            nextVal = ghostReps !== null ? Math.max(1, base + delta) : base;
-          }
-
-          row.reps = nextVal;
-          if (!draft.active) {
-            draft.active = true;
-            draft.startedAt = Date.now();
-            if (GymApp.wakeLock) GymApp.wakeLock.sync();
-          }
-          GymApp.save();
-          const inp = container.querySelector(
-            `.set-input[data-ex-id="${exId}"][data-set-idx="${setIdx}"][data-field="reps"]`
-          );
-          if (inp) inp.value = String(nextVal);
           return;
         }
 
@@ -942,17 +748,12 @@
             const exState = GymApp.engine.getExerciseState(exDef, state.history, { includeLinked: true });
             const { ghostWeight, ghostReps } = getGhostForSet(exDef, exState, setIdx);
 
-            // 1 toque: si el campo de reps está vacío y existe valor fantasma de la sesión previa, lo adopta
             let repsNum = U.parseIntSafe(row.reps);
             if (repsNum === null && ghostReps !== null) {
               repsNum = ghostReps;
             }
             if (repsNum === null) {
-              GymApp.toast(
-                exDef.type === 'time'
-                  ? 'Introduce los segundos realizados'
-                  : 'Introduce las repeticiones o usa − / +'
-              );
+              GymApp.toast(exDef.type === 'time' ? 'Introduce los segundos' : 'Introduce las repeticiones');
               const inp = container.querySelector(
                 `.set-input[data-ex-id="${exId}"][data-set-idx="${setIdx}"][data-field="reps"]`
               );
@@ -961,6 +762,7 @@
             }
             row.reps = repsNum;
 
+            // Check rápido sin reescribir peso: adopta automáticamente el peso objetivo/placeholder si KG está vacío
             if (exDef.type === 'strength') {
               let wNum = U.parseDecimal(row.weight);
               if (wNum === null) {
@@ -968,7 +770,7 @@
                 wNum = prevRowWeight !== null ? prevRowWeight : ghostWeight;
               }
               if (wNum === null || wNum === undefined) {
-                GymApp.toast('Introduce el peso utilizado (kg)');
+                GymApp.toast('Introduce el peso (kg)');
                 const inp = container.querySelector(
                   `.set-input[data-ex-id="${exId}"][data-set-idx="${setIdx}"][data-field="weight"]`
                 );
@@ -979,54 +781,21 @@
             }
 
             row.done = true;
-            if (!draft.active) {
-              draft.active = true;
-              draft.startedAt = Date.now();
+
+            // Arranca cronómetro de sesión automáticamente en el primer ✓ del día
+            startSessionClockIfNeeded(draft);
+
+            // Al completar la última serie del ejercicio, permite que se pliegue automáticamente
+            if (rows.every((r) => r.done)) {
+              delete manualExpanded[exId];
             }
 
-            // Auto-start rest timer if enabled
             if (state.prefs.autoStartRest && exDef.restSec > 0) {
-              GymApp.timer.start(exDef.restSec, exDef.name);
+              GymApp.timer.start(exDef.restSec, exDef.name, true);
             }
-
-            // Auto-colapsar ejercicio al completar todas sus series
-            const allDoneNow = rows.every((r) => r.done);
-            let nextExToFocus = null;
-            if (allDoneNow && state.prefs.autoCollapseDone) {
-              collapsedMap[exId] = true;
-              const currIdx = dayDef.exercises.findIndex((x) => x.id === exId);
-              for (let k = currIdx + 1; k < dayDef.exercises.length; k++) {
-                const cand = dayDef.exercises[k];
-                if (cand.type === 'activity') {
-                  if (!(draft.activities[cand.id] && draft.activities[cand.id].done)) {
-                    nextExToFocus = cand.id;
-                    break;
-                  }
-                } else {
-                  const candRows = draft.exercises[cand.id] || [];
-                  if (!candRows.every((r) => r.done)) {
-                    nextExToFocus = cand.id;
-                    break;
-                  }
-                }
-              }
-            }
-
-            GymApp.save();
-            if (GymApp.wakeLock) GymApp.wakeLock.sync();
-            GymApp.render();
-
-            if (nextExToFocus) {
-              const targetEl = document.querySelector(
-                `[data-ex-card="${nextExToFocus}"], [data-act-card="${nextExToFocus}"]`
-              );
-              if (targetEl && typeof targetEl.scrollIntoView === 'function') {
-                targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }
-            }
-            return;
           } else {
             row.done = false;
+            delete manualExpanded[exId];
           }
 
           GymApp.save();
@@ -1048,11 +817,6 @@
             GymApp.render();
           } else {
             stopPlankTimerIfAny();
-            if (!draft.active) {
-              draft.active = true;
-              draft.startedAt = Date.now();
-              if (GymApp.wakeLock) GymApp.wakeLock.sync();
-            }
             const startTime = Date.now();
             activePlankTimer = {
               exId,
@@ -1066,40 +830,11 @@
                   stopPlankTimerIfAny();
                   return;
                 }
-                const sec = Math.floor((Date.now() - startTime) / 1000);
-                targetBtn.textContent = `${sec}s · PARAR`;
+                targetBtn.textContent = `${Math.floor((Date.now() - startTime) / 1000)}s`;
               }, 250)
             };
             GymApp.render();
           }
-          return;
-        }
-
-        if (action === 'start-ex-rest') {
-          const rest = parseInt(btn.dataset.rest, 10) || 90;
-          const label = btn.dataset.label || 'Descanso';
-          GymApp.timer.start(rest, label);
-          return;
-        }
-
-        if (action === 'add-set') {
-          const exId = btn.dataset.exId;
-          const rows = draft.exercises[exId];
-          if (!rows) return;
-          const lastW = rows.length ? rows[rows.length - 1].weight : '';
-          rows.push({ weight: lastW, reps: '', done: false });
-          GymApp.save();
-          GymApp.render();
-          return;
-        }
-
-        if (action === 'remove-set') {
-          const exId = btn.dataset.exId;
-          const rows = draft.exercises[exId];
-          if (!rows || rows.length <= 1) return;
-          rows.pop();
-          GymApp.save();
-          GymApp.render();
           return;
         }
 
@@ -1108,11 +843,7 @@
           const act = draft.activities[exId];
           if (!act) return;
           act.done = !act.done;
-          if (!draft.active && act.done) {
-            draft.active = true;
-            draft.startedAt = Date.now();
-            if (GymApp.wakeLock) GymApp.wakeLock.sync();
-          }
+          if (act.done) startSessionClockIfNeeded(draft);
           GymApp.save();
           GymApp.render();
           return;
@@ -1130,60 +861,31 @@
 
         if (action === 'finish-session') {
           stopPlankTimerIfAny();
+          // Clonar borrador normalizado para construir vista previa sin borrar nada todavía
+          const previewDraft = {
+            active: draft.active,
+            startedAt: draft.startedAt,
+            exercises: {},
+            activities: draft.activities
+          };
           dayDef.exercises.forEach((ex) => {
             if (ex.type === 'activity') return;
             const rows = draft.exercises[ex.id] || [];
-            rows.forEach((r) => {
-              r.weight = U.parseDecimal(r.weight);
-              r.reps = U.parseIntSafe(r.reps);
-            });
+            previewDraft.exercises[ex.id] = rows.map((r) => ({
+              weight: U.parseDecimal(r.weight),
+              reps: U.parseIntSafe(r.reps),
+              done: Boolean(r.done)
+            }));
           });
 
-          const record = GymApp.engine.buildSessionRecord(dayDef, draft, state.history);
+          const record = GymApp.engine.buildSessionRecord(dayDef, previewDraft, state.history);
           if (record.completedSetsTotal === 0 && record.activities.length === 0) {
-            GymApp.toast('Marca al menos una serie o actividad completada');
+            GymApp.toast('Marca al menos una serie o actividad');
             return;
           }
 
-          state.history.push(record);
-
-          // Calibrado automático: guarda peso base en rutina para ejercicios que estaban "Pendiente"
-          if (record.calibrated && record.calibrated.length) {
-            record.calibrated.forEach((c) => {
-              const targetEx = dayDef.exercises.find((x) => x.id === c.exerciseId);
-              if (targetEx) {
-                targetEx.targetWeight = c.weight;
-              }
-            });
-          }
-
-          // Sync Piscina / Pádel automatically to today's Diario habits
-          if (record.activities.length > 0) {
-            const dk = record.dateKey;
-            if (!state.dailyLogs[dk]) {
-              state.dailyLogs[dk] = {
-                steps: 0,
-                stepMode: state.prefs.defaultStepMode || 'exams',
-                pool: false,
-                padel: false,
-                bodyWeight: null
-              };
-            }
-            record.activities.forEach((a) => {
-              if (a.activityType === 'pool') state.dailyLogs[dk].pool = true;
-              if (a.activityType === 'padel') state.dailyLogs[dk].padel = true;
-            });
-          }
-
-          delete state.drafts[dayDef.id];
-          dayDef.exercises.forEach((ex) => {
-            delete collapsedMap[ex.id];
-          });
-          GymApp.timer.stop(true);
-          GymApp.save();
-          if (GymApp.wakeLock) GymApp.wakeLock.sync();
-          GymApp.render();
-          showSummaryModal(record);
+          const avgDurationPrev = GymApp.engine.getAverageDuration(state.history, dayDef.id);
+          showFinishConfirmModal(dayDef, record, avgDurationPrev);
         }
       });
     }

@@ -314,9 +314,9 @@
             note: ''
           },
           {
-            id: 'sat_low_to_high_fly',
+            id: 'sat_incline_db_fly',
             type: 'strength',
-            name: 'Cruces en polea de abajo hacia arriba (pecho superior)',
+            name: 'Aperturas con mancuernas en banco inclinado (30°)',
             sets: 3,
             repMin: 12,
             repMax: 15,
@@ -325,7 +325,7 @@
             initialLastRecord: '',
             targetWeight: null,
             unit: 'kg',
-            equipment: 'cable',
+            equipment: 'dumbbell',
             incrementKg: 2.5,
             note: ''
           },
