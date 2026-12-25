@@ -1,0 +1,659 @@
+/* ==========================================================================
+   js/engine.js — Motor 100% determinista de diagnóstico y progresión (sin IA)
+   Incluye:
+     - Reglas: SUBIR PESO (con saltos reales de rack/mancuerna), FATIGA,
+       ESTANCAMIENTO (con soporte cross-day por media de reps/serie) y PROGRESO.
+     - e1RM (Epley): peso × (1 + reps/30) para medir fuerza real.
+     - Vínculo entre ejercicios repetidos en distintos días (exerciseKey).
+     - Panel "Dónde mejorar" y generador de resumen en texto plano.
+   ========================================================================== */
+(function () {
+  const GymApp = (window.GymApp = window.GymApp || {});
+
+  function roundStep(val) {
+    return Math.round(val * 100) / 100;
+  }
+
+  function calcEpley1RM(weight, reps) {
+    if (!weight || weight <= 0 || !reps || reps <= 0) return 0;
+    if (reps === 1) return roundStep(weight);
+    return roundStep(weight * (1 + reps / 30));
+  }
+
+  function getTrackKey(exDef) {
+    return (exDef && (exDef.exerciseKey || exDef.id)) || '';
+  }
+
+  function entryMatchesExercise(entry, exDef, includeLinked) {
+    if (!entry || !exDef) return false;
+    if (entry.exerciseId === exDef.id) return true;
+    if (includeLinked && exDef.exerciseKey) {
+      if (entry.exerciseKey && entry.exerciseKey === exDef.exerciseKey) return true;
+      // Fallback for legacy history entries of lat_raise before exerciseKey existed
+      if (
+        exDef.exerciseKey === 'lat_raise_cable_uni' &&
+        (entry.exerciseId === 'wed_lat_raise' || entry.exerciseId === 'sat_lat_raise')
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function summarizeStrengthEntry(entry) {
+    const doneSets = (entry.sets || []).filter(
+      (s) => s.done && s.reps !== null && Number.isFinite(s.reps) && s.reps >= 0
+    );
+    if (!doneSets.length) return null;
+
+    const weights = doneSets.map((s) => (s.weight !== null && Number.isFinite(s.weight) ? s.weight : null));
+    const validWeights = weights.filter((w) => w !== null && w > 0);
+    const allHaveWeight = validWeights.length === doneSets.length;
+    const isFixedWeight =
+      allHaveWeight && validWeights.every((w) => Math.abs(w - validWeights[0]) < 0.001);
+
+    const workingWeight = weights[0] !== null ? weights[0] : (validWeights[0] || 0);
+    const maxWeight = validWeights.length ? Math.max(...validWeights) : 0;
+    const avgWeight = validWeights.length
+      ? validWeights.reduce((a, b) => a + b, 0) / validWeights.length
+      : 0;
+    const totalReps = doneSets.reduce((a, s) => a + s.reps, 0);
+    const avgReps = totalReps / doneSets.length;
+    const volume = doneSets.reduce((a, s) => a + (s.weight || 0) * s.reps, 0);
+    const bestE1RM = doneSets.reduce(
+      (best, s) => Math.max(best, calcEpley1RM(s.weight || 0, s.reps || 0)),
+      0
+    );
+
+    return {
+      doneSets,
+      setCount: doneSets.length,
+      allHaveWeight,
+      isFixedWeight,
+      workingWeight,
+      maxWeight,
+      avgWeight,
+      totalReps,
+      avgReps,
+      volume,
+      bestE1RM
+    };
+  }
+
+  function sameWeightProfile(a, b) {
+    if (!a || !b) return false;
+    return (
+      Math.abs(a.workingWeight - b.workingWeight) < 0.001 &&
+      Math.abs(a.avgWeight - b.avgWeight) < 0.001
+    );
+  }
+
+  function hasStalledAgainst(curr, prev) {
+    if (!sameWeightProfile(curr, prev)) return false;
+    // Si tienen distinto número de series (ej. Mié 4 series vs Sáb 3 series), compara media de reps/serie
+    if (curr.setCount !== prev.setCount) {
+      return curr.avgReps <= prev.avgReps + 0.001;
+    }
+    return curr.totalReps <= prev.totalReps;
+  }
+
+  function evaluateStrength(exDef, currentEntry, previousEntries) {
+    const U = GymApp.utils;
+    const curr = summarizeStrengthEntry(currentEntry);
+    if (!curr) return null;
+
+    const prevSummaries = (previousEntries || [])
+      .map(summarizeStrengthEntry)
+      .filter(Boolean);
+    const prev = prevSummaries.length ? prevSummaries[prevSummaries.length - 1] : null;
+
+    const plannedSets = exDef.sets || 3;
+    const repMin = exDef.repMin || 8;
+    const repMax = exDef.repMax || 12;
+    const unit = exDef.unit || 'kg';
+
+    const repsText = curr.doneSets.map((s) => s.reps).join('-');
+    const hitAllTop =
+      curr.doneSets.length >= plannedSets &&
+      curr.isFixedWeight &&
+      curr.doneSets.every((s) => s.reps >= repMax);
+
+    const anyBelowMin = curr.doneSets.some((s) => s.reps < repMin);
+    const repDrop =
+      curr.doneSets.length >= 2
+        ? curr.doneSets[0].reps - curr.doneSets[curr.doneSets.length - 1].reps
+        : 0;
+    const fatigueTriggered = anyBelowMin || repDrop > 3;
+
+    // 1. SUBIR PESO (usando saltos reales del rack si existen)
+    if (hitAllTop) {
+      const stepInfo = U.getNextWeightStep(curr.workingWeight, exDef);
+      const nextWeight = stepInfo.nextWeight;
+      let incLabel;
+      if (stepInfo.fromRack) {
+        incLabel = `siguiente salto de rack (+${U.formatNum(stepInfo.delta)} ${unit})`;
+      } else if (unit === 'kg/lado') {
+        incLabel = `+${U.formatNum(stepInfo.delta * 2)} kg total (+${U.formatNum(stepInfo.delta)} kg/lado)`;
+      } else if (exDef.equipment === 'dumbbell') {
+        incLabel = `siguiente mancuerna (+${U.formatNum(stepInfo.delta)} kg)`;
+      } else {
+        incLabel = `+${U.formatNum(stepInfo.delta)} ${unit}`;
+      }
+      return {
+        status: 'increase',
+        badge: 'SUBIR PESO',
+        shortAction: `Subir a ${U.formatWeight(nextWeight, unit)}`,
+        message: `Tope completado (${repsText} con ${U.formatWeight(curr.workingWeight, unit)}). Sube ${incLabel} → ${U.formatWeight(nextWeight, unit)}.`,
+        recommendedWeight: nextWeight,
+        metrics: curr
+      };
+    }
+
+    // 2. ALERTA DE FATIGA / PESO EXCESIVO
+    if (fatigueTriggered) {
+      const reasons = [];
+      if (anyBelowMin) reasons.push(`serie < ${repMin} reps`);
+      if (repDrop > 3) reasons.push(`caída de ${repDrop} reps (1ª→última)`);
+      return {
+        status: 'fatigue',
+        badge: 'FATIGA / CARGA',
+        shortAction: `Mantener ${U.formatWeight(curr.workingWeight, unit)}`,
+        message: `Peso alto o descanso corto: mantén carga y respeta el tiempo de descanso. (${reasons.join(' · ')}).`,
+        recommendedWeight: curr.workingWeight || exDef.targetWeight,
+        metrics: curr
+      };
+    }
+
+    // 3. AVISO DE ESTANCAMIENTO (>= 2 sesiones seguidas mismo peso y <= reps)
+    if (prev && hasStalledAgainst(curr, prev)) {
+      let streak = 2;
+      for (let i = prevSummaries.length - 1; i >= 1; i--) {
+        if (hasStalledAgainst(prevSummaries[i], prevSummaries[i - 1])) {
+          streak += 1;
+        } else {
+          break;
+        }
+      }
+      return {
+        status: 'stall',
+        badge: `ESTANCADO · ${streak} SES.`,
+        shortAction: `Revisar carga (${U.formatWeight(curr.workingWeight, unit)})`,
+        message: `Estancado ${streak} sesiones: revisa descanso, técnica/RIR o haz microdescarga.`,
+        recommendedWeight: curr.workingWeight || exDef.targetWeight,
+        metrics: curr
+      };
+    }
+
+    // 4. PROGRESANDO BIEN (MANTENER PESO)
+    let progressMsg;
+    if (prev && curr.workingWeight > prev.workingWeight + 0.001) {
+      progressMsg = `Subida de peso asimilada dentro de rango (${repsText}). Mantén ${U.formatWeight(curr.workingWeight, unit)} y progresa reps.`;
+    } else if (prev && sameWeightProfile(curr, prev)) {
+      if (curr.setCount !== prev.setCount) {
+        const diffAvg = curr.avgReps - prev.avgReps;
+        progressMsg = `+${U.formatNum(diffAvg, 1)} reps/serie con ${U.formatWeight(curr.workingWeight, unit)}. Mantén peso hacia ${plannedSets}×${repMax}.`;
+      } else {
+        const diff = curr.totalReps - prev.totalReps;
+        progressMsg = `+${diff} ${diff === 1 ? 'rep' : 'reps'} totales con ${U.formatWeight(curr.workingWeight, unit)}. Mantén peso hasta completar ${plannedSets}×${repMax}.`;
+      }
+    } else if (curr.doneSets.length < plannedSets) {
+      progressMsg = `Registradas ${curr.doneSets.length}/${plannedSets} series en rango (${repsText}). Mantén ${U.formatWeight(curr.workingWeight, unit)}.`;
+    } else {
+      progressMsg = `Progresando bien (${repsText} con ${U.formatWeight(curr.workingWeight, unit)}). Mantén peso y suma reps hacia ${repMax}.`;
+    }
+
+    return {
+      status: 'progress',
+      badge: 'PROGRESANDO',
+      shortAction: `Mantener ${U.formatWeight(curr.workingWeight, unit)}`,
+      message: progressMsg,
+      recommendedWeight: curr.workingWeight || exDef.targetWeight,
+      metrics: curr
+    };
+  }
+
+  function evaluateTimed(exDef, currentEntry, previousEntries) {
+    const doneSets = (currentEntry.sets || []).filter(
+      (s) => s.done && s.reps !== null && Number.isFinite(s.reps) && s.reps > 0
+    );
+    if (!doneSets.length) return null;
+
+    const plannedSets = exDef.sets || 3;
+    const minSec = exDef.repMin || 30;
+    const maxSec = exDef.repMax || 45;
+    const totalSec = doneSets.reduce((a, s) => a + s.reps, 0);
+    const maxVal = Math.max(...doneSets.map((s) => s.reps));
+    const secText = doneSets.map((s) => `${s.reps}s`).join('-');
+
+    const prevTotals = (previousEntries || [])
+      .map((e) => (e.sets || []).filter((s) => s.done && s.reps > 0).reduce((a, s) => a + s.reps, 0))
+      .filter((t) => t > 0);
+    const prevTotal = prevTotals.length ? prevTotals[prevTotals.length - 1] : null;
+
+    if (doneSets.length >= plannedSets && doneSets.every((s) => s.reps >= maxSec)) {
+      return {
+        status: 'increase',
+        badge: 'SUBIR NIVEL',
+        shortAction: 'Aumentar tensión o +5s',
+        message: `Tope de tiempo completado (${secText}). Aumenta palanca/tensión RKC o sube +5 s.`,
+        recommendedWeight: null,
+        metrics: { totalReps: totalSec, maxWeight: maxVal, volume: totalSec, bestE1RM: maxVal, doneSets }
+      };
+    }
+
+    const anyBelow = doneSets.some((s) => s.reps < minSec);
+    const drop = doneSets.length >= 2 ? doneSets[0].reps - doneSets[doneSets.length - 1].reps : 0;
+    if (anyBelow || drop > 10) {
+      return {
+        status: 'fatigue',
+        badge: 'FATIGA / CORE',
+        shortAction: 'Respetar descanso',
+        message: 'Peso alto o descanso corto: mantén técnica estricta y respeta el tiempo de descanso.',
+        recommendedWeight: null,
+        metrics: { totalReps: totalSec, maxWeight: maxVal, volume: totalSec, bestE1RM: maxVal, doneSets }
+      };
+    }
+
+    if (prevTotal !== null && totalSec <= prevTotal) {
+      return {
+        status: 'stall',
+        badge: 'ESTANCADO',
+        shortAction: 'Revisar técnica',
+        message: 'Estancado 2 sesiones: revisa descanso, retroversión pélvica o respiración.',
+        recommendedWeight: null,
+        metrics: { totalReps: totalSec, maxWeight: maxVal, volume: totalSec, bestE1RM: maxVal, doneSets }
+      };
+    }
+
+    return {
+      status: 'progress',
+      badge: 'PROGRESANDO',
+      shortAction: 'Mantener progresión',
+      message: `Buena ejecución (${secText}). Mantén técnica RKC hasta completar ${plannedSets}×${maxSec}s.`,
+      recommendedWeight: null,
+      metrics: { totalReps: totalSec, maxWeight: maxVal, volume: totalSec, bestE1RM: maxVal, doneSets }
+    };
+  }
+
+  function formatSetsCompact(entry, exDef) {
+    const U = GymApp.utils;
+    const done = (entry.sets || []).filter((s) => s.done);
+    if (!done.length) return 'Sin series';
+    if (exDef && exDef.type === 'time') {
+      return done.map((s) => `${s.reps || 0}s`).join(' · ');
+    }
+    const unit = (exDef && exDef.unit) || 'kg';
+    const allSameWeight =
+      done.every((s) => s.weight !== null && Math.abs(s.weight - done[0].weight) < 0.001);
+    if (allSameWeight && done[0].weight !== null) {
+      return `${U.formatWeight(done[0].weight, unit)} × [${done.map((s) => s.reps || 0).join('-')}]`;
+    }
+    return done
+      .map((s) => `${U.formatNum(s.weight || 0)}${unit === 'kg/lado' ? '/l' : ''}×${s.reps || 0}`)
+      .join(', ');
+  }
+
+  GymApp.engine = {
+    calcEpley1RM,
+    getTrackKey,
+    formatSetsCompact,
+
+    evaluateExercise(exDef, currentEntry, previousEntries) {
+      if (!exDef || !currentEntry) return null;
+      if (exDef.type === 'activity') return null;
+      if (exDef.type === 'time') return evaluateTimed(exDef, currentEntry, previousEntries);
+      return evaluateStrength(exDef, currentEntry, previousEntries);
+    },
+
+    /**
+     * Historial y recomendación vigente de un ejercicio (vinculando exerciseKey
+     * cuando comparte movimiento entre días, p. ej. Elevaciones laterales Mié ↔ Sáb).
+     */
+    getExerciseState(exDef, history, opts = {}) {
+      const includeLinked = opts.includeLinked !== false;
+      const sorted = [...(history || [])].sort((a, b) => a.timestamp - b.timestamp);
+      const entries = [];
+
+      for (const session of sorted) {
+        const found = (session.exercises || []).find((e) =>
+          entryMatchesExercise(e, exDef, includeLinked)
+        );
+        if (found) {
+          const hasDone = (found.sets || []).some((s) => s.done && s.reps !== null);
+          if (hasDone) {
+            entries.push({
+              dateKey: session.dateKey,
+              dayDow: session.dayDow,
+              timestamp: session.timestamp,
+              sessionId: session.id,
+              isFromOtherDay: found.exerciseId !== exDef.id,
+              entry: found
+            });
+          }
+        }
+      }
+
+      if (!entries.length) {
+        return {
+          hasHistory: false,
+          sessionsCount: 0,
+          evaluation: {
+            status: 'neutral',
+            badge: exDef.targetWeight !== null ? 'OBJETIVO BASE' : 'PENDIENTE',
+            message: null,
+            recommendedWeight: exDef.targetWeight
+          },
+          lastRecordText: exDef.initialLastRecord || 'Sin registro previo',
+          lastSets: [],
+          recommendedWeight: exDef.targetWeight,
+          prWeight: null,
+          prE1RM: null,
+          series: []
+        };
+      }
+
+      const prevEntries = entries.slice(0, -1).map((x) => x.entry);
+      const latest = entries[entries.length - 1];
+      // Si el último registro vino de otro día vinculado, respetamos la evaluación guardada de esa sesión para no exigir 4 series a una sesión de 3 (ni viceversa)
+      const evalDef =
+        latest.isFromOtherDay && latest.entry.plannedSets
+          ? Object.assign({}, exDef, { sets: latest.entry.plannedSets })
+          : exDef;
+      const evaluation = this.evaluateExercise(evalDef, latest.entry, prevEntries);
+
+      const series = entries.map((item) => {
+        const done = (item.entry.sets || []).filter((s) => s.done && s.reps !== null);
+        const maxWeight =
+          exDef.type === 'time'
+            ? Math.max(...done.map((s) => s.reps || 0), 0)
+            : Math.max(...done.map((s) => s.weight || 0), 0);
+        const totalReps = done.reduce((a, s) => a + (s.reps || 0), 0);
+        const volume =
+          exDef.type === 'time'
+            ? totalReps
+            : done.reduce((a, s) => a + (s.weight || 0) * (s.reps || 0), 0);
+        const e1rm =
+          exDef.type === 'time'
+            ? maxWeight
+            : done.reduce((best, s) => Math.max(best, calcEpley1RM(s.weight || 0, s.reps || 0)), 0);
+        return {
+          dateKey: item.dateKey,
+          dayDow: item.dayDow,
+          sessionId: item.sessionId,
+          maxWeight,
+          e1rm,
+          volume: roundStep(volume),
+          totalReps,
+          setsLabel: `${item.dayDow ? item.dayDow + ' · ' : ''}${formatSetsCompact(item.entry, exDef)}`
+        };
+      });
+
+      const prWeight = series.reduce((m, p) => Math.max(m, p.maxWeight), 0);
+      const prE1RM = series.reduce((m, p) => Math.max(m, p.e1rm), 0);
+      const lastDoneSets = (latest.entry.sets || [])
+        .filter((s) => s.done && s.reps !== null)
+        .map((s) => ({ weight: s.weight, reps: s.reps }));
+
+      const originTag = latest.isFromOtherDay && latest.dayDow ? ` · ${latest.dayDow}` : '';
+
+      return {
+        hasHistory: true,
+        sessionsCount: entries.length,
+        lastDateKey: latest.dateKey,
+        lastRecordText: `${formatSetsCompact(latest.entry, exDef)} (${GymApp.utils.formatDateCompact(latest.dateKey)}${originTag})`,
+        lastSets: lastDoneSets,
+        linkedFromOtherDay: latest.isFromOtherDay,
+        recommendedWeight:
+          evaluation && evaluation.recommendedWeight !== null && evaluation.recommendedWeight !== undefined
+            ? evaluation.recommendedWeight
+            : exDef.targetWeight,
+        evaluation,
+        prWeight,
+        prE1RM,
+        series
+      };
+    },
+
+    /**
+     * Genera el tablero accionable "Dónde mejorar" agrupando ejercicios únicos:
+     * - readyToIncrease (subir peso ahora)
+     * - needsAttention (fatiga o estancamiento)
+     * - pendingCalibration (sin peso base ni historial)
+     */
+    getActionDashboard(routine, history) {
+      const seenKeys = new Set();
+      const readyToIncrease = [];
+      const needsAttention = [];
+      const pendingCalibration = [];
+
+      (routine || []).forEach((day) => {
+        (day.exercises || []).forEach((ex) => {
+          if (ex.type === 'activity') return;
+          const tKey = getTrackKey(ex);
+          if (seenKeys.has(tKey)) return;
+          seenKeys.add(tKey);
+
+          const st = this.getExerciseState(ex, history, { includeLinked: true });
+          const ev = st.evaluation;
+          if (!st.hasHistory) {
+            if (ex.type === 'strength' && (ex.targetWeight === null || ex.targetWeight === undefined)) {
+              pendingCalibration.push({
+                exId: ex.id,
+                dayDow: day.dow,
+                dayLabel: day.shortLabel,
+                name: ex.name
+              });
+            }
+            return;
+          }
+
+          if (ev && ev.status === 'increase') {
+            readyToIncrease.push({
+              exId: ex.id,
+              dayDow: day.dow,
+              name: ex.name,
+              shortAction: ev.shortAction,
+              recommendedWeight: ev.recommendedWeight,
+              unit: ex.unit || 'kg'
+            });
+          } else if (ev && (ev.status === 'fatigue' || ev.status === 'stall')) {
+            needsAttention.push({
+              exId: ex.id,
+              dayDow: day.dow,
+              name: ex.name,
+              status: ev.status,
+              badge: ev.badge,
+              message: ev.message
+            });
+          }
+        });
+      });
+
+      return { readyToIncrease, needsAttention, pendingCalibration };
+    },
+
+    /**
+     * Finaliza una sesión y devuelve el registro listo para historial +
+     * lista de ejercicios pendientes calibrados automáticamente.
+     */
+    buildSessionRecord(dayDef, draft, history) {
+      const priorSorted = [...(history || [])].sort((a, b) => a.timestamp - b.timestamp);
+      const priorSameDay = priorSorted.filter((s) => s.dayId === dayDef.id);
+      const lastSameDay = priorSameDay.length ? priorSameDay[priorSameDay.length - 1] : null;
+
+      let totalVolume = 0;
+      let completedSetsTotal = 0;
+      const recordedExercises = [];
+      const readyToIncrease = [];
+      const alerts = [];
+      const activities = [];
+      const calibrated = [];
+
+      for (const exDef of dayDef.exercises) {
+        if (exDef.type === 'activity') {
+          const actDraft = (draft.activities && draft.activities[exDef.id]) || {};
+          if (actDraft.done) {
+            activities.push({
+              exerciseId: exDef.id,
+              activityType: exDef.activityType,
+              name: exDef.name,
+              done: true,
+              minutes: actDraft.minutes || null,
+              meters: actDraft.meters || null,
+              energy: actDraft.energy || null,
+              note: (actDraft.note || '').trim()
+            });
+          }
+          continue;
+        }
+
+        const setsDraft = (draft.exercises && draft.exercises[exDef.id]) || [];
+        const cleanSets = setsDraft.map((s) => ({
+          weight: s.weight !== null && s.weight !== undefined && s.weight !== '' ? Number(s.weight) : null,
+          reps: s.reps !== null && s.reps !== undefined && s.reps !== '' ? Number(s.reps) : null,
+          done: Boolean(s.done)
+        }));
+
+        const doneSets = cleanSets.filter((s) => s.done && s.reps !== null);
+        if (!doneSets.length) continue;
+
+        completedSetsTotal += doneSets.length;
+        const exVolume =
+          exDef.type === 'time'
+            ? 0
+            : doneSets.reduce((acc, s) => acc + (s.weight || 0) * (s.reps || 0), 0);
+        totalVolume += exVolume;
+
+        const prevEntries = priorSorted
+          .map((s) => (s.exercises || []).find((e) => entryMatchesExercise(e, exDef, true)))
+          .filter((e) => e && (e.sets || []).some((s) => s.done && s.reps !== null));
+
+        const entry = {
+          exerciseId: exDef.id,
+          exerciseKey: exDef.exerciseKey || null,
+          plannedSets: exDef.sets || 3,
+          name: exDef.name,
+          type: exDef.type,
+          unit: exDef.unit || 'kg',
+          sets: cleanSets,
+          volume: roundStep(exVolume)
+        };
+
+        const evaluation = this.evaluateExercise(exDef, entry, prevEntries);
+        entry.evaluation = evaluation
+          ? {
+              status: evaluation.status,
+              badge: evaluation.badge,
+              shortAction: evaluation.shortAction,
+              message: evaluation.message,
+              recommendedWeight: evaluation.recommendedWeight
+            }
+          : null;
+
+        // Calibración automática para ejercicios que estaban en "Pendiente"
+        if (
+          exDef.type === 'strength' &&
+          (exDef.targetWeight === null || exDef.targetWeight === undefined) &&
+          evaluation &&
+          evaluation.recommendedWeight !== null &&
+          evaluation.recommendedWeight > 0
+        ) {
+          calibrated.push({
+            exerciseId: exDef.id,
+            name: exDef.name,
+            weight: evaluation.recommendedWeight,
+            unit: exDef.unit || 'kg'
+          });
+        }
+
+        recordedExercises.push(entry);
+
+        if (evaluation && evaluation.status === 'increase') {
+          readyToIncrease.push({
+            name: exDef.name,
+            unit: exDef.unit || 'kg',
+            shortAction: evaluation.shortAction,
+            recommendedWeight: evaluation.recommendedWeight,
+            message: evaluation.message
+          });
+        } else if (evaluation && (evaluation.status === 'fatigue' || evaluation.status === 'stall')) {
+          alerts.push({
+            name: exDef.name,
+            status: evaluation.status,
+            badge: evaluation.badge,
+            message: evaluation.message
+          });
+        }
+      }
+
+      totalVolume = roundStep(totalVolume);
+      let volumeDeltaPct = null;
+      if (lastSameDay && lastSameDay.totalVolume > 0 && totalVolume > 0) {
+        volumeDeltaPct = roundStep(((totalVolume - lastSameDay.totalVolume) / lastSameDay.totalVolume) * 100);
+      }
+
+      const now = Date.now();
+      const startedAt = draft.startedAt || now;
+      const durationMin = Math.max(1, Math.round((now - startedAt) / 60000));
+
+      return {
+        id: GymApp.utils.uid('ses'),
+        dayId: dayDef.id,
+        dayDow: dayDef.dow,
+        dayTitle: dayDef.title,
+        dateKey: GymApp.utils.toDateKey(new Date(now)),
+        timestamp: now,
+        durationMin,
+        totalVolume,
+        previousVolume: lastSameDay ? lastSameDay.totalVolume : null,
+        volumeDeltaPct,
+        completedSetsTotal,
+        exercises: recordedExercises,
+        activities,
+        readyToIncrease,
+        alerts,
+        calibrated
+      };
+    },
+
+    /**
+     * Genera resumen técnico en texto plano listo para pegar en Apple Notes.
+     */
+    formatSessionPlainText(record) {
+      const U = GymApp.utils;
+      const lines = [];
+      lines.push(`AXIS // ${record.dayDow} · ${record.dayTitle} (${U.formatDateShort(record.dateKey)})`);
+      const deltaTxt =
+        record.volumeDeltaPct !== null && record.volumeDeltaPct !== undefined
+          ? ` (${record.volumeDeltaPct > 0 ? '+' : ''}${U.formatNum(record.volumeDeltaPct, 1)}% vs última)`
+          : '';
+      lines.push(
+        `Volumen: ${U.formatNum(record.totalVolume, 1)} kg${deltaTxt} · ${record.completedSetsTotal} series · ${record.durationMin} min`
+      );
+      lines.push('');
+      (record.exercises || []).forEach((ex) => {
+        const badge = ex.evaluation ? ` [${ex.evaluation.badge}]` : '';
+        lines.push(`- ${ex.name}: ${formatSetsCompact(ex, ex)}${badge}`);
+      });
+      (record.activities || []).forEach((act) => {
+        const meta = [
+          act.minutes ? `${act.minutes} min` : null,
+          act.meters ? `${act.meters} m` : null,
+          act.energy ? `Energía ${act.energy}/5` : null,
+          act.note ? `"${act.note}"` : null
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        lines.push(`- ${act.name}: ${meta || 'Completado'}`);
+      });
+      if (record.readyToIncrease && record.readyToIncrease.length) {
+        lines.push('');
+        lines.push('Subir peso próxima sesión:');
+        record.readyToIncrease.forEach((r) => {
+          lines.push(`  * ${r.name} -> ${r.shortAction}`);
+        });
+      }
+      return lines.join('\n');
+    }
+  };
+})();
