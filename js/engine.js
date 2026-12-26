@@ -119,6 +119,7 @@
     const unit = exDef.unit || 'kg';
 
     const repsText = curr.doneSets.map((s) => s.reps).join('-');
+    const effort = currentEntry.effort || null; // 'easy' | 'just_right' | 'limit' | null
     const hitAllTop =
       curr.doneSets.length >= plannedSets &&
       curr.isFixedWeight &&
@@ -129,19 +130,33 @@
       curr.doneSets.length >= 2
         ? curr.doneSets[0].reps - curr.doneSets[curr.doneSets.length - 1].reps
         : 0;
-    const fatigueTriggered = anyBelowMin || repDrop > 3;
+    const fatigueTriggered = effort === 'limit' || anyBelowMin || repDrop > 3;
 
-    // 1. SUBIR PESO (usando saltos reales del rack si existen)
+    // 1. ALERTA DE FATIGA / ESFUERZO AL LÍMITE (nunca subir peso si marcó "Al límite" o cayó del mínimo)
+    if (fatigueTriggered) {
+      const reasons = [];
+      if (effort === 'limit') reasons.push('esfuerzo al límite');
+      if (anyBelowMin) reasons.push(`serie < ${repMin} reps`);
+      if (repDrop > 3) reasons.push(`caída de ${repDrop} reps`);
+      return {
+        status: 'fatigue',
+        badge: 'FATIGA / CARGA',
+        shortAction: `Mantener ${U.formatWeight(curr.workingWeight, unit)}`,
+        message: `Mantén peso y controla fatiga/descanso (${reasons.join(' · ')}).`,
+        recommendedWeight: curr.workingWeight || exDef.targetWeight,
+        metrics: curr
+      };
+    }
+
+    // 2. SUBIR PESO: llega al tope de reps con esfuerzo Sobrado / Justo (o sin marcar)
     if (hitAllTop) {
       const stepInfo = U.getNextWeightStep(curr.workingWeight, exDef);
       const nextWeight = stepInfo.nextWeight;
       let incLabel;
       if (stepInfo.fromRack) {
-        incLabel = `siguiente salto de rack (+${U.formatNum(stepInfo.delta)} ${unit})`;
+        incLabel = `+${U.formatNum(stepInfo.delta)} ${unit}`;
       } else if (unit === 'kg/lado') {
-        incLabel = `+${U.formatNum(stepInfo.delta * 2)} kg total (+${U.formatNum(stepInfo.delta)} kg/lado)`;
-      } else if (exDef.equipment === 'dumbbell') {
-        incLabel = `siguiente mancuerna (+${U.formatNum(stepInfo.delta)} kg)`;
+        incLabel = `+${U.formatNum(stepInfo.delta * 2)} kg total`;
       } else {
         incLabel = `+${U.formatNum(stepInfo.delta)} ${unit}`;
       }
@@ -149,23 +164,8 @@
         status: 'increase',
         badge: 'SUBIR PESO',
         shortAction: `Subir a ${U.formatWeight(nextWeight, unit)}`,
-        message: `Tope completado (${repsText} con ${U.formatWeight(curr.workingWeight, unit)}). Sube ${incLabel} → ${U.formatWeight(nextWeight, unit)}.`,
+        message: `Tope completado (${repsText}). Sube ${incLabel} → ${U.formatWeight(nextWeight, unit)}.`,
         recommendedWeight: nextWeight,
-        metrics: curr
-      };
-    }
-
-    // 2. ALERTA DE FATIGA / PESO EXCESIVO
-    if (fatigueTriggered) {
-      const reasons = [];
-      if (anyBelowMin) reasons.push(`serie < ${repMin} reps`);
-      if (repDrop > 3) reasons.push(`caída de ${repDrop} reps (1ª→última)`);
-      return {
-        status: 'fatigue',
-        badge: 'FATIGA / CARGA',
-        shortAction: `Mantener ${U.formatWeight(curr.workingWeight, unit)}`,
-        message: `Peso alto o descanso corto: mantén carga y respeta el tiempo de descanso. (${reasons.join(' · ')}).`,
-        recommendedWeight: curr.workingWeight || exDef.targetWeight,
         metrics: curr
       };
     }
@@ -236,25 +236,26 @@
       .filter((t) => t > 0);
     const prevTotal = prevTotals.length ? prevTotals[prevTotals.length - 1] : null;
 
-    if (doneSets.length >= plannedSets && doneSets.every((s) => s.reps >= maxSec)) {
+    const effort = currentEntry.effort || null;
+    const anyBelow = doneSets.some((s) => s.reps < minSec);
+    const drop = doneSets.length >= 2 ? doneSets[0].reps - doneSets[doneSets.length - 1].reps : 0;
+    if (effort === 'limit' || anyBelow || drop > 10) {
       return {
-        status: 'increase',
-        badge: 'SUBIR NIVEL',
-        shortAction: 'Aumentar tensión o +5s',
-        message: `Tope de tiempo completado (${secText}). Aumenta palanca/tensión RKC o sube +5 s.`,
+        status: 'fatigue',
+        badge: 'FATIGA / CORE',
+        shortAction: 'Respetar descanso',
+        message: 'Esfuerzo al límite o fatiga: mantén técnica estricta y respeta el descanso.',
         recommendedWeight: null,
         metrics: { totalReps: totalSec, maxWeight: maxVal, volume: totalSec, bestE1RM: maxVal, doneSets }
       };
     }
 
-    const anyBelow = doneSets.some((s) => s.reps < minSec);
-    const drop = doneSets.length >= 2 ? doneSets[0].reps - doneSets[doneSets.length - 1].reps : 0;
-    if (anyBelow || drop > 10) {
+    if (doneSets.length >= plannedSets && doneSets.every((s) => s.reps >= maxSec)) {
       return {
-        status: 'fatigue',
-        badge: 'FATIGA / CORE',
-        shortAction: 'Respetar descanso',
-        message: 'Peso alto o descanso corto: mantén técnica estricta y respeta el tiempo de descanso.',
+        status: 'increase',
+        badge: 'SUBIR NIVEL',
+        shortAction: 'Aumentar tensión o +5s',
+        message: `Tope completado (${secText}). Aumenta tensión o sube +5 s.`,
         recommendedWeight: null,
         metrics: { totalReps: totalSec, maxWeight: maxVal, volume: totalSec, bestE1RM: maxVal, doneSets }
       };
@@ -534,13 +535,17 @@
           .map((s) => (s.exercises || []).find((e) => entryMatchesExercise(e, exDef, true)))
           .filter((e) => e && (e.sets || []).some((s) => s.done && s.reps !== null));
 
+        const effortVal = (draft.efforts && draft.efforts[exDef.id]) || null;
+
         const entry = {
           exerciseId: exDef.id,
           exerciseKey: exDef.exerciseKey || null,
+          muscleGroup: exDef.muscleGroup || GymApp.inferMuscleGroup(exDef),
           plannedSets: exDef.sets || 3,
           name: exDef.name,
           type: exDef.type,
           unit: exDef.unit || 'kg',
+          effort: effortVal,
           sets: cleanSets,
           volume: roundStep(exVolume)
         };
@@ -858,6 +863,37 @@
       }
 
       return { thisWeekDays, goalDays, streakWeeks };
+    },
+
+    /**
+     * Series completadas esta semana agrupadas por zona muscular.
+     */
+    getWeeklyMuscleSets(history, routine) {
+      const U = GymApp.utils;
+      const todayKey = U.toDateKey();
+      const monKey = U.toDateKey(U.getWeekMonday(todayKey));
+      const exMap = {};
+      (routine || []).forEach((d) => {
+        (d.exercises || []).forEach((ex) => {
+          exMap[ex.id] = ex;
+        });
+      });
+
+      const counts = {};
+      (history || []).forEach((ses) => {
+        if (!ses.dateKey || ses.dateKey < monKey) return;
+        (ses.exercises || []).forEach((ex) => {
+          const doneCount = (ex.sets || []).filter((s) => s.done && s.reps !== null).length;
+          if (!doneCount) return;
+          const def = exMap[ex.exerciseId];
+          const mg = ex.muscleGroup || (def && def.muscleGroup) || GymApp.inferMuscleGroup(ex);
+          counts[mg] = (counts[mg] || 0) + doneCount;
+        });
+      });
+
+      return Object.keys(counts)
+        .map((group) => ({ group, sets: counts[group] }))
+        .sort((a, b) => b.sets - a.sets);
     }
   };
 })();

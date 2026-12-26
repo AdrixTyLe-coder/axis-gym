@@ -89,8 +89,8 @@
           <button type="button" class="timer-preset-pill num" data-timer-preset="150">2m30s</button>
         </div>
 
-        <div class="timer-footer-row">
-          <a id="timer-ios-btn" class="timer-ios-btn" href="shortcuts://run-shortcut?name=AxisTimer&amp;input=text&amp;text=90" aria-label="Abrir temporizador nativo de iOS">
+        <div class="timer-footer-row" id="timer-footer-row">
+          <a id="timer-ios-btn" class="timer-ios-btn" hidden href="shortcuts://run-shortcut?name=AxisTimer&amp;input=text&amp;text=90" aria-label="Abrir temporizador nativo de iOS">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="13" r="8"></circle>
               <path d="M12 9v4l2.5 2"></path>
@@ -148,6 +148,8 @@
   <script defer src="./js/timer.js"></script>
   <script defer src="./js/wakelock.js"></script>
   <script defer src="./js/charts.js"></script>
+  <script defer src="./js/views/onboarding.js"></script>
+  <script defer src="./js/views/routine-editor.js"></script>
   <script defer src="./js/views/train.js"></script>
   <script defer src="./js/views/daily.js"></script>
   <script defer src="./js/views/progress.js"></script>

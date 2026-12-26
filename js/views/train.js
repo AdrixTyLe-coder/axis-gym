@@ -1,18 +1,18 @@
 /* ==========================================================================
-   js/views/train.js — Vista 1: ENTRENAR
-   - Cronómetro de sesión automático al marcar el primer check (Date.now()).
+   js/views/train.js — Vista 1: ENTRENAR (v2.0)
+   - Cronómetro de sesión automático al marcar el primer ✓ (Date.now()).
    - Barra de progreso fina (3px) bajo el título del día.
-   - Check rápido adoptando el peso objetivo/placeholder sin reescribirlo.
+   - Check rápido adoptando peso objetivo/placeholder.
+   - Registro rápido de esfuerzo (Sobrado · Justo · Al límite).
    - Auto-colapsado de ejercicios completados en fila compacta re-desplegable.
-   - Pastilla Desc interactiva al primer toque en iOS.
-   - Resumen previo limpio (3 bloques + botón "Guardar sesión") antes de guardar.
+   - Resumen previo limpio (3 bloques + "Guardar sesión").
    ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 
   let activePlankTimer = null;
   let sessionClockInterval = null;
-  const manualExpanded = {}; // Ejercicios completados desplegados manualmente para editar
+  const manualExpanded = {};
 
   function ensureDraft(state, dayDef) {
     if (!state.drafts[dayDef.id]) {
@@ -20,11 +20,13 @@
         active: false,
         startedAt: null,
         exercises: {},
+        efforts: {},
         activities: {}
       };
     }
     const draft = state.drafts[dayDef.id];
     draft.exercises = draft.exercises || {};
+    draft.efforts = draft.efforts || {};
     draft.activities = draft.activities || {};
 
     dayDef.exercises.forEach((ex) => {
@@ -121,6 +123,21 @@
     return { ghostWeight, ghostReps };
   }
 
+  function getEffortLabel(effortId) {
+    const found = (GymApp.EFFORT_OPTIONS || []).find((o) => o.id === effortId);
+    return found ? found.label : '';
+  }
+
+  function renderEffortStripHtml(exId, currentEffort) {
+    const btns = (GymApp.EFFORT_OPTIONS || [])
+      .map((opt) => {
+        const active = currentEffort === opt.id ? `is-active is-${opt.id}` : '';
+        return `<button type="button" class="effort-btn ${active}" data-action="set-effort" data-ex-id="${exId}" data-effort="${opt.id}">${opt.label}</button>`;
+      })
+      .join('');
+    return `<div class="effort-strip" role="group" aria-label="Esfuerzo del ejercicio">${btns}</div>`;
+  }
+
   function renderFillPillHtml(ex, rows) {
     if (ex.type !== 'strength') return '';
     const U = GymApp.utils;
@@ -148,21 +165,29 @@
     const rows = draft.exercises[ex.id] || [];
     const doneCount = rows.filter((r) => r.done).length;
     const isComplete = rows.length > 0 && doneCount === rows.length;
+    const currentEffort = (draft.efforts && draft.efforts[ex.id]) || null;
 
-    // Auto-colapsado en una sola fila compacta cuando todas las series están marcadas
+    // Auto-colapsado al completar todas las series
     if (isComplete && !manualExpanded[ex.id]) {
+      const effLabel = getEffortLabel(currentEffort);
       return `
-        <button type="button" class="ex-collapsed-row" data-ex-card="${ex.id}" data-action="expand-ex" data-ex-id="${ex.id}" aria-expanded="false">
-          <span class="ex-collapsed-row__left">
-            <span class="ex-collapsed-row__check" aria-hidden="true">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M5 13l4 4L19 7"></path>
-              </svg>
+        <div class="ex-collapsed-wrap" data-ex-card="${ex.id}">
+          <button type="button" class="ex-collapsed-row" data-action="expand-ex" data-ex-id="${ex.id}" aria-expanded="false">
+            <span class="ex-collapsed-row__left">
+              <span class="ex-collapsed-row__check" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 13l4 4L19 7"></path>
+                </svg>
+              </span>
+              <span class="ex-collapsed-row__name">${U.escapeHtml(ex.name)}</span>
             </span>
-            <span class="ex-collapsed-row__name">${U.escapeHtml(ex.name)}</span>
-          </span>
-          <span class="pill pill--ok num">${doneCount}/${rows.length}</span>
-        </button>
+            <span class="ex-collapsed-row__right">
+              ${effLabel ? `<span class="pill ${currentEffort === 'limit' ? 'pill--warn' : 'pill--neutral'}" style="padding:3px 8px;font-size:11px;">${U.escapeHtml(effLabel)}</span>` : ''}
+              <span class="pill pill--ok num">${doneCount}/${rows.length}</span>
+            </span>
+          </button>
+          ${!currentEffort ? `<div class="ex-collapsed-effort">${renderEffortStripHtml(ex.id, currentEffort)}</div>` : ''}
+        </div>
       `;
     }
 
@@ -319,6 +344,8 @@
         </div>
 
         ${setsHtml}
+
+        ${doneCount > 0 ? renderEffortStripHtml(ex.id, currentEffort) : ''}
       </article>
     `;
   }
@@ -410,19 +437,11 @@
     `;
   }
 
-  /**
-   * Modal compacto PREVIO al guardado con solo 3 bloques claros:
-   * 1. Duración (con comparativa vs media si existen sesiones previas)
-   * 2. Volumen total movido (con ▲ / ▼ frente a la última sesión del mismo día)
-   * 3. Ejercicios listos para subir peso (si aplica)
-   * Botón principal pill verde lima: "Guardar sesión"
-   */
   function showFinishConfirmModal(dayDef, record, avgDurationPrev) {
     const U = GymApp.utils;
     const modal = document.getElementById('modal-root');
     if (!modal) return;
 
-    // Bloque 1: Duración + comparativa vs media
     let durSubHtml = '';
     if (avgDurationPrev !== null && avgDurationPrev !== undefined) {
       const diff = record.durationMin - avgDurationPrev;
@@ -434,7 +453,6 @@
       }
     }
 
-    // Bloque 2: Volumen + indicador ▲ / ▼ frente a última sesión del mismo día
     let volPillHtml = '<span class="pill pill--neutral">Primera</span>';
     if (record.volumeDeltaPct !== null && record.volumeDeltaPct !== undefined) {
       if (record.volumeDeltaPct > 0) {
@@ -446,7 +464,6 @@
       }
     }
 
-    // Bloque 3: Listos para subir peso (solo si aplica)
     const increaseHtml = record.readyToIncrease.length
       ? `
         <div class="stack-sm">
@@ -519,7 +536,7 @@
           });
         }
 
-        // Sincronizar peso objetivo actualizado en ejercicios repetidos entre días (Mié ↔ Sáb)
+        // Sincronizar peso objetivo actualizado entre días vinculados
         (record.exercises || []).forEach((recEx) => {
           const recW =
             recEx.evaluation &&
@@ -544,20 +561,16 @@
           }
         });
 
+        // Sincronizar actividades completadas (migración v1: Piscina / Pádel) con Diario v2
         if (record.activities.length > 0) {
           const dk = record.dateKey;
           if (!state.dailyLogs[dk]) {
-            state.dailyLogs[dk] = {
-              steps: 0,
-              stepMode: state.prefs.defaultStepMode || 'exams',
-              pool: false,
-              padel: false,
-              bodyWeight: null
-            };
+            state.dailyLogs[dk] = { steps: 0, bodyWeight: null, activities: {} };
           }
+          state.dailyLogs[dk].activities = state.dailyLogs[dk].activities || {};
           record.activities.forEach((a) => {
-            if (a.activityType === 'pool') state.dailyLogs[dk].pool = true;
-            if (a.activityType === 'padel') state.dailyLogs[dk].padel = true;
+            if (a.activityType === 'pool') state.dailyLogs[dk].activities.act_pool = true;
+            if (a.activityType === 'padel') state.dailyLogs[dk].activities.act_padel = true;
           });
         }
 
@@ -581,13 +594,25 @@
   GymApp.views.train = {
     render(container, state) {
       const U = GymApp.utils;
-      const dayDef = state.routine.find((d) => d.id === state.ui.activeDayId) || state.routine[0];
+      const days = state.routine || [];
+      if (!days.length) {
+        container.innerHTML = `
+          <div class="card stack-md" style="text-align:center;padding:28px 18px;">
+            <h2 class="title-lg">Sin rutina configurada</h2>
+            <p class="label-sm" style="margin:0;">Añade tus días y ejercicios para empezar a entrenar.</p>
+            <button type="button" class="btn btn--primary btn--full" data-action="open-editor">Crear rutina</button>
+          </div>
+        `;
+        return;
+      }
+
+      const dayDef = days.find((d) => d.id === state.ui.activeDayId) || days[0];
       state.ui.activeDayId = dayDef.id;
       const draft = ensureDraft(state, dayDef);
       const prog = getProgressStats(dayDef, draft);
       const pct = prog.total > 0 ? Math.round((prog.done / prog.total) * 100) : 0;
 
-      const dayStripHtml = state.routine
+      const dayStripHtml = days
         .map((d) => {
           const active = d.id === dayDef.id ? 'is-active' : '';
           const trained = hasDayTrainedThisWeek(state, d.id);
@@ -601,9 +626,14 @@
         })
         .join('');
 
-      const exercisesHtml = dayDef.exercises
-        .map((ex) => renderExerciseCard(ex, draft, state.history))
-        .join('');
+      const exercisesHtml = dayDef.exercises.length
+        ? dayDef.exercises.map((ex) => renderExerciseCard(ex, draft, state.history)).join('')
+        : `
+          <div class="card stack-md" style="text-align:center;padding:24px 16px;">
+            <span class="label-sm">Aún no hay ejercicios en ${U.escapeHtml(dayDef.title)}</span>
+            <button type="button" class="btn btn--primary btn--full" data-action="open-editor">+ Añadir ejercicios</button>
+          </div>
+        `;
 
       container.innerHTML = `
         <section class="day-strip" aria-label="Días de rutina">${dayStripHtml}</section>
@@ -624,14 +654,15 @@
           ${exercisesHtml}
         </section>
 
-        <section style="padding-top:4px;">
-          <button type="button" class="btn btn--primary btn--full" data-action="finish-session">
-            Finalizar entreno
-          </button>
-        </section>
+        ${dayDef.exercises.length ? `
+          <section style="padding-top:4px;">
+            <button type="button" class="btn btn--primary btn--full" data-action="finish-session">
+              Finalizar entreno
+            </button>
+          </section>
+        ` : ''}
       `;
 
-      // Actualiza el tiempo transcurrido en cabecera con Date.now() (sin congelarse en segundo plano)
       if (sessionClockInterval) clearInterval(sessionClockInterval);
       if (draft.startedAt) {
         const updateClockText = () => {
@@ -641,22 +672,25 @@
             return;
           }
           const currState = GymApp.state;
-          const currDay = currState.routine.find((d) => d.id === currState.ui.activeDayId);
+          const currDay = (currState.routine || []).find((d) => d.id === currState.ui.activeDayId);
           const currDraft = currDay && currState.drafts[currDay.id];
           if (!currDraft || !currDraft.startedAt) return;
           el.textContent = formatHeaderCounter(currDraft, getProgressStats(currDay, currDraft));
         };
         sessionClockInterval = window.setInterval(updateClockText, 15000);
-        document.addEventListener('visibilitychange', () => {
-          if (!document.hidden) updateClockText();
-        }, { once: true });
+        document.addEventListener(
+          'visibilitychange',
+          () => {
+            if (!document.hidden) updateClockText();
+          },
+          { once: true }
+        );
       }
     },
 
     bindEvents(container) {
       const U = GymApp.utils;
 
-      // Primer toque instantáneo para la pastilla Desc dentro de cada tarjeta
       container.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         const restBtn = e.target.closest('[data-rest-trigger]');
@@ -672,10 +706,9 @@
         GymApp.timer.start(restSec, label, true);
       });
 
-      // Guardado en vivo sin perder el foco del teclado iOS (NO arranca cronómetro hasta marcar el primer ✓)
       container.addEventListener('input', (e) => {
         const state = GymApp.state;
-        const dayDef = state.routine.find((d) => d.id === state.ui.activeDayId);
+        const dayDef = (state.routine || []).find((d) => d.id === state.ui.activeDayId);
         if (!dayDef) return;
         const draft = ensureDraft(state, dayDef);
 
@@ -720,7 +753,16 @@
         const btn = e.target.closest('[data-action]');
         if (!btn) return;
         const action = btn.dataset.action;
-        const dayDef = state.routine.find((d) => d.id === state.ui.activeDayId);
+
+        if (action === 'open-editor') {
+          state.ui.editingRoutine = true;
+          state.ui.editorDayId = state.ui.activeDayId || (state.routine[0] && state.routine[0].id);
+          GymApp.save();
+          GymApp.render();
+          return;
+        }
+
+        const dayDef = (state.routine || []).find((d) => d.id === state.ui.activeDayId);
         if (!dayDef) return;
         const draft = ensureDraft(state, dayDef);
 
@@ -740,6 +782,16 @@
 
         if (action === 'collapse-ex') {
           delete manualExpanded[btn.dataset.exId];
+          GymApp.render();
+          return;
+        }
+
+        if (action === 'set-effort') {
+          const exId = btn.dataset.exId;
+          const val = btn.dataset.effort;
+          draft.efforts = draft.efforts || {};
+          draft.efforts[exId] = draft.efforts[exId] === val ? null : val;
+          GymApp.save();
           GymApp.render();
           return;
         }
@@ -788,7 +840,6 @@
             }
             row.reps = repsNum;
 
-            // Check rápido sin reescribir peso: adopta automáticamente el peso objetivo/placeholder si KG está vacío
             if (exDef.type === 'strength') {
               let wNum = U.parseDecimal(row.weight);
               if (wNum === null) {
@@ -807,11 +858,8 @@
             }
 
             row.done = true;
-
-            // Arranca cronómetro de sesión automáticamente en el primer ✓ del día
             startSessionClockIfNeeded(draft);
 
-            // Al completar la última serie del ejercicio, permite que se pliegue automáticamente
             if (rows.every((r) => r.done)) {
               delete manualExpanded[exId];
             }
@@ -887,11 +935,11 @@
 
         if (action === 'finish-session') {
           stopPlankTimerIfAny();
-          // Clonar borrador normalizado para construir vista previa sin borrar nada todavía
           const previewDraft = {
             active: draft.active,
             startedAt: draft.startedAt,
             exercises: {},
+            efforts: draft.efforts || {},
             activities: draft.activities
           };
           dayDef.exercises.forEach((ex) => {

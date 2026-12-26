@@ -1,4 +1,4 @@
-const CACHE_NAME = 'axis-gym-v6';
+const CACHE_NAME = 'axis-gym-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,8 @@ const ASSETS = [
   './js/timer.js',
   './js/wakelock.js',
   './js/charts.js',
+  './js/views/onboarding.js',
+  './js/views/routine-editor.js',
   './js/views/train.js',
   './js/views/daily.js',
   './js/views/progress.js',

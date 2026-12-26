@@ -1,5 +1,5 @@
 /* ==========================================================================
-   js/app.js — Controlador principal limpio (4 pestañas + SW)
+   js/app.js — Controlador principal v2 (Onboarding, Editor de Rutina, 4 tabs)
    ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
@@ -8,10 +8,12 @@
     train: 'Entrenar',
     daily: 'Diario',
     progress: 'Progreso',
-    settings: 'Ajustes'
+    settings: 'Ajustes',
+    routineEditor: 'Editar rutina',
+    onboarding: 'AXIS'
   };
 
-  let boundTab = null;
+  let boundViewKey = null;
 
   GymApp.state = GymApp.storage.load();
 
@@ -21,8 +23,10 @@
 
   GymApp.replaceState = function replaceState(nextState) {
     GymApp.state = nextState;
-    boundTab = null;
-    GymApp.save();
+    boundViewKey = null;
+    if (nextState.onboardingCompleted) {
+      GymApp.save();
+    }
     GymApp.render();
   };
 
@@ -68,39 +72,58 @@
 
   GymApp.render = function render() {
     const main = document.getElementById('main-content');
-    const tab = GymApp.state.ui.activeTab || 'train';
+    const topBar = document.getElementById('top-bar');
+    const bottomNav = document.getElementById('bottom-nav');
+    const timerBtn = document.getElementById('btn-toggle-timer-drawer');
     if (!main) return;
+
+    const state = GymApp.state;
+    let activeKey;
+    if (!state.onboardingCompleted) {
+      activeKey = 'onboarding';
+    } else if (state.ui && state.ui.editingRoutine) {
+      activeKey = 'routineEditor';
+    } else {
+      activeKey = (state.ui && state.ui.activeTab) || 'train';
+    }
+
+    const isOnboarding = activeKey === 'onboarding';
+    const isEditor = activeKey === 'routineEditor';
+
+    if (topBar) topBar.hidden = isOnboarding;
+    if (bottomNav) bottomNav.hidden = isOnboarding || isEditor;
+    if (timerBtn) timerBtn.hidden = isOnboarding || isEditor;
 
     const sectionLabel = document.getElementById('header-section-label');
     if (sectionLabel) {
-      sectionLabel.textContent = TAB_TITLES[tab] || 'Entrenar';
+      sectionLabel.textContent = TAB_TITLES[activeKey] || 'Entrenar';
     }
 
     document.querySelectorAll('#bottom-nav .nav-tab').forEach((btn) => {
-      const isActive = btn.dataset.tab === tab;
+      const isActive = !isOnboarding && !isEditor && btn.dataset.tab === activeKey;
       btn.classList.toggle('is-active', isActive);
       if (isActive) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
 
-    if (boundTab !== tab) {
+    if (boundViewKey !== activeKey) {
       const freshMain = main.cloneNode(false);
       main.parentNode.replaceChild(freshMain, main);
-      const view = GymApp.views[tab];
+      const view = GymApp.views[activeKey];
       if (view && typeof view.bindEvents === 'function') {
-        view.bindEvents(freshMain, GymApp.state);
+        view.bindEvents(freshMain, state);
       }
-      boundTab = tab;
+      boundViewKey = activeKey;
       if (view && typeof view.render === 'function') {
-        view.render(freshMain, GymApp.state);
+        view.render(freshMain, state);
       }
       window.scrollTo(0, 0);
       return;
     }
 
-    const view = GymApp.views[tab];
+    const view = GymApp.views[activeKey];
     if (view && typeof view.render === 'function') {
-      view.render(main, GymApp.state);
+      view.render(main, state);
     }
   };
 
@@ -113,6 +136,7 @@
         const tab = btn.dataset.tab;
         if (!tab || !GymApp.views[tab]) return;
         GymApp.state.ui.activeTab = tab;
+        GymApp.state.ui.editingRoutine = false;
         GymApp.save();
         GymApp.render();
       });

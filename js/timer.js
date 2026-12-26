@@ -13,6 +13,14 @@
   const TIMER_STORAGE_KEY = 'axis_gym_timer_v3';
   const RING_CIRCUMFERENCE = 2 * Math.PI * 96; // r=96 -> 603.1858
 
+  function isIOSDevice() {
+    if (typeof navigator === 'undefined') return false;
+    return (
+      /iPad|iPhone|iPod/.test(navigator.userAgent || '') ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    );
+  }
+
   let audioCtx = null;
   let audioEl = null;
   let audioUnlocked = false;
@@ -220,9 +228,10 @@
       playWebAudioFallback();
     }
 
+    // En Android / dispositivos con vibración nativa, dispara patrón táctil al llegar a 00:00
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
-        navigator.vibrate([150, 70, 180]);
+        navigator.vibrate([200, 100, 200]);
       } catch (_) {}
     }
   }
@@ -400,13 +409,19 @@
       else closeBtn.textContent = 'Cerrar';
     }
 
-    // Actualizar enlace nativo de Atajos de iOS con los segundos restantes actuales
+    // Mostrar botón iOS Timer ÚNICAMENTE en dispositivos iOS
+    const footerRow = document.getElementById('timer-footer-row');
     if (iosBtn) {
-      const shortcutSec =
-        timerState.running || timerState.paused
-          ? Math.max(1, remSec)
-          : Math.max(1, timerState.durationSec || 90);
-      iosBtn.href = `shortcuts://run-shortcut?name=AxisTimer&input=text&text=${shortcutSec}`;
+      const showIos = isIOSDevice();
+      iosBtn.hidden = !showIos;
+      if (footerRow) footerRow.classList.toggle('is-single', !showIos);
+      if (showIos) {
+        const shortcutSec =
+          timerState.running || timerState.paused
+            ? Math.max(1, remSec)
+            : Math.max(1, timerState.durationSec || 90);
+        iosBtn.href = `shortcuts://run-shortcut?name=AxisTimer&input=text&text=${shortcutSec}`;
+      }
     }
 
     const presetsWrap = document.getElementById('timer-presets');

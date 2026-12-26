@@ -104,7 +104,29 @@
       const U = GymApp.utils;
       const period = state.ui.progressPeriod || 'week';
       const periodStats = GymApp.engine.getPeriodStats(state.history, period);
-      const challenge = GymApp.engine.getWeeklyChallenge(state.history, 4);
+      const goalDays = Math.max(1, Math.min(7, (state.routine && state.routine.length) || 4));
+      const challenge = GymApp.engine.getWeeklyChallenge(state.history, goalDays);
+      const muscleSets = GymApp.engine.getWeeklyMuscleSets(state.history, state.routine);
+      const maxMuscleSets = muscleSets.length ? Math.max(...muscleSets.map((m) => m.sets), 1) : 1;
+
+      const muscleBarsHtml = muscleSets.length
+        ? muscleSets
+            .map((m) => {
+              const wPct = Math.max(8, Math.round((m.sets / maxMuscleSets) * 100));
+              return `
+                <div class="muscle-row">
+                  <div class="row-between">
+                    <span class="muscle-row__name">${U.escapeHtml(m.group)}</span>
+                    <span class="label-sm num">${m.sets} ${m.sets === 1 ? 'serie' : 'series'}</span>
+                  </div>
+                  <div class="muscle-track">
+                    <div class="muscle-track__fill" style="width:${wPct}%;"></div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')
+        : `<div class="empty-box" style="padding:14px;">Sin series registradas esta semana</div>`;
 
       const ringR = 28;
       const ringC = 2 * Math.PI * ringR;
@@ -257,6 +279,17 @@
               <div class="challenge-stat__label">Racha actual</div>
               <div class="challenge-stat__val num">${challenge.streakWeeks} ${challenge.streakWeeks === 1 ? 'semana' : 'semanas'}</div>
             </div>
+          </div>
+        </section>
+
+        <!-- 3.5 Zonas musculares trabajadas esta semana -->
+        <section class="card stack-sm">
+          <div class="row-between">
+            <span class="title-md">Zonas musculares</span>
+            <span class="label-sm">Esta semana</span>
+          </div>
+          <div class="stack-sm">
+            ${muscleBarsHtml}
           </div>
         </section>
 

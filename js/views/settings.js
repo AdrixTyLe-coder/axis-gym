@@ -1,6 +1,5 @@
 /* ==========================================================================
-   js/views/settings.js — Vista 4: AJUSTES (Mínimo y esencial)
-   Nombre de usuario (Adrián), 3 switches limpios y 3 botones de datos.
+   js/views/settings.js — Vista 4: AJUSTES (v2.0 limpio + acceso Editar rutina)
    ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
@@ -9,6 +8,7 @@
   GymApp.views.settings = {
     render(container, state) {
       const U = GymApp.utils;
+      const dayCount = (state.routine || []).length;
 
       container.innerHTML = `
         <section class="card stack-sm">
@@ -17,10 +17,22 @@
             id="input-user-name"
             type="text"
             class="field-input"
-            placeholder="Adrián"
-            value="${U.escapeHtml(state.userName || 'Adrián')}"
+            placeholder="Tu nombre"
+            value="${U.escapeHtml(state.userName || '')}"
             autocomplete="given-name"
           />
+        </section>
+
+        <section class="card card--compact">
+          <button type="button" class="settings-nav-row" data-set-action="open-routine-editor">
+            <div>
+              <div class="clean-row__title">Editar rutina</div>
+              <div class="clean-row__meta num">${dayCount} ${dayCount === 1 ? 'día configurado' : 'días configurados'}</div>
+            </div>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M9 18l6-6-6-6"></path>
+            </svg>
+          </button>
         </section>
 
         <section class="card">
@@ -119,6 +131,14 @@
         if (!btn) return;
         const action = btn.dataset.setAction;
 
+        if (action === 'open-routine-editor') {
+          state.ui.editingRoutine = true;
+          state.ui.editorDayId = state.ui.activeDayId || (state.routine[0] && state.routine[0].id) || null;
+          GymApp.save();
+          GymApp.render();
+          return;
+        }
+
         if (action === 'toggle-pref') {
           const pref = btn.dataset.pref;
           state.prefs[pref] = !state.prefs[pref];
@@ -149,6 +169,9 @@
             return;
           }
           const fresh = GymApp.storage.resetAll();
+          if (GymApp.views.onboarding && GymApp.views.onboarding.reset) {
+            GymApp.views.onboarding.reset();
+          }
           GymApp.replaceState(fresh);
           GymApp.timer.stop(true);
           if (GymApp.wakeLock) GymApp.wakeLock.sync();

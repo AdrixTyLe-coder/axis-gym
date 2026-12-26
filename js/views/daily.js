@@ -1,17 +1,28 @@
 /* ==========================================================================
-   js/views/daily.js — Vista 2: DIARIO (Estructura limpia y moderna)
+   js/views/daily.js — Vista 2: DIARIO personalizable (v2.0)
+   - Meta diaria única de pasos editable en 1 toque.
+   - Actividades extra personalizables (+ Añadir / borrar), colapsado si vacío.
+   - Peso corporal opcional + media 7d y calendario semanal/mensual.
    ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 
+  let editingGoal = false;
+  let addingActivity = false;
+
   function readDayLog(state, dateKey) {
-    if (state.dailyLogs[dateKey]) return state.dailyLogs[dateKey];
+    if (state.dailyLogs[dateKey]) {
+      const existing = state.dailyLogs[dateKey];
+      return {
+        steps: existing.steps || 0,
+        bodyWeight: existing.bodyWeight !== undefined ? existing.bodyWeight : null,
+        activities: existing.activities || {}
+      };
+    }
     return {
       steps: 0,
-      stepMode: state.prefs.defaultStepMode || 'exams',
-      pool: false,
-      padel: false,
-      bodyWeight: null
+      bodyWeight: null,
+      activities: {}
     };
   }
 
@@ -19,13 +30,19 @@
     if (!state.dailyLogs[dateKey]) {
       state.dailyLogs[dateKey] = readDayLog(state, dateKey);
     }
+    state.dailyLogs[dateKey].activities = state.dailyLogs[dateKey].activities || {};
     return state.dailyLogs[dateKey];
   }
 
-  function isStepGoalMet(log) {
+  function isStepGoalMet(log, stepGoal) {
     if (!log || !log.steps) return false;
-    const mode = GymApp.STEP_MODES[log.stepMode] || GymApp.STEP_MODES.exams;
-    return log.steps >= mode.min;
+    return log.steps >= (stepGoal || 8000);
+  }
+
+  function hasAnyActivity(log) {
+    if (!log) return false;
+    if (log.activities && Object.values(log.activities).some(Boolean)) return true;
+    return Boolean(log.pool || log.padel);
   }
 
   function getWeeklyWeightAvg(state, selectedDateKey) {
@@ -51,6 +68,7 @@
     const U = GymApp.utils;
     const todayKey = U.toDateKey();
     const trainedSet = buildTrainedDateSet(state);
+    const goal = state.stepGoal || 8000;
     const cells = [];
 
     if (calMode === 'week') {
@@ -84,8 +102,8 @@
       .map((c) => {
         const log = state.dailyLogs[c.dateKey];
         const hasTrain = trainedSet.has(c.dateKey);
-        const hasSteps = isStepGoalMet(log);
-        const hasSport = Boolean(log && (log.pool || log.padel));
+        const hasSteps = isStepGoalMet(log, goal);
+        const hasAct = hasAnyActivity(log);
 
         const cls = [
           'cal-cell',
@@ -102,7 +120,7 @@
             <span class="cal-cell__dots">
               ${hasTrain ? '<span class="cal-dot cal-dot--train"></span>' : ''}
               ${hasSteps ? '<span class="cal-dot cal-dot--steps"></span>' : ''}
-              ${hasSport ? '<span class="cal-dot cal-dot--sport"></span>' : ''}
+              ${hasAct ? '<span class="cal-dot cal-dot--sport"></span>' : ''}
             </span>
           </button>
         `;
@@ -110,26 +128,21 @@
       .join('');
   }
 
-  function updateStepsDomInPlace(container, log) {
+  function updateStepsDomInPlace(container, log, stepGoal) {
     const U = GymApp.utils;
-    const mode = GymApp.STEP_MODES[log.stepMode] || GymApp.STEP_MODES.exams;
+    const goal = Math.max(1000, stepGoal || 8000);
     const steps = log.steps || 0;
-    const pct = Math.min(100, (steps / mode.max) * 100);
-    const minMarkPct = (mode.min / mode.max) * 100;
+    const pct = Math.min(100, (steps / goal) * 100);
 
     let barStateClass = '';
-    let statusBadge = `-${U.formatNum(mode.min - steps, 0)}`;
+    let statusBadge = `-${U.formatNum(Math.max(0, goal - steps), 0)}`;
     let badgeClass = 'pill--neutral';
 
-    if (steps >= mode.max) {
+    if (steps >= goal) {
       barStateClass = 'is-top';
-      statusBadge = 'Tope OK';
-      badgeClass = 'pill--lime';
-    } else if (steps >= mode.min) {
-      barStateClass = 'is-met';
       statusBadge = 'Meta OK';
-      badgeClass = 'pill--ok';
-    } else if (steps >= mode.min * 0.7) {
+      badgeClass = 'pill--lime';
+    } else if (steps >= goal * 0.7) {
       barStateClass = 'is-close';
       badgeClass = 'pill--warn';
     }
@@ -137,7 +150,6 @@
     const bigEl = container.querySelector('#daily-steps-big');
     const badgeEl = container.querySelector('#daily-steps-badge');
     const fillEl = container.querySelector('#daily-steps-fill');
-    const markEl = container.querySelector('#daily-steps-min-mark');
 
     if (bigEl) bigEl.textContent = U.formatNum(steps, 0);
     if (badgeEl) {
@@ -148,9 +160,6 @@
       fillEl.style.width = `${pct.toFixed(1)}%`;
       fillEl.className = `steps-bar__fill ${barStateClass}`;
     }
-    if (markEl) {
-      markEl.style.left = `${minMarkPct.toFixed(1)}%`;
-    }
   }
 
   GymApp.views = GymApp.views || {};
@@ -160,10 +169,28 @@
       const todayKey = U.toDateKey();
       const selectedDateKey = state.ui.selectedDateKey || todayKey;
       const calMode = state.ui.calendarMode || 'week';
+      const stepGoal = state.stepGoal || 8000;
       const log = readDayLog(state, selectedDateKey);
-      const mode = GymApp.STEP_MODES[log.stepMode] || GymApp.STEP_MODES.exams;
       const avg7d = getWeeklyWeightAvg(state, selectedDateKey);
       const selDateObj = U.fromDateKey(selectedDateKey);
+      const customActs = state.customActivities || [];
+
+      const activitiesListHtml = customActs
+        .map((act) => {
+          const isOn = Boolean(log.activities && log.activities[act.id]);
+          return `
+            <div class="clean-row">
+              <span class="clean-row__title">${U.escapeHtml(act.name)}</span>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <button type="button" class="ed-icon-btn ed-icon-btn--del" style="width:34px;height:34px;min-height:34px;" data-daily-action="remove-custom-act" data-act-id="${act.id}" aria-label="Eliminar ${U.escapeHtml(act.name)}">×</button>
+                <button type="button" class="switch ${isOn ? 'is-on' : ''}" data-daily-action="toggle-custom-act" data-act-id="${act.id}" role="switch" aria-checked="${isOn ? 'true' : 'false'}" aria-label="${U.escapeHtml(act.name)}">
+                  <span class="switch__thumb"></span>
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
 
       container.innerHTML = `
         <section class="date-nav">
@@ -179,31 +206,32 @@
           </button>
         </section>
 
+        <!-- Pasos con meta única editable en 1 toque -->
         <section class="card stack-md">
           <div class="row-between">
             <span class="title-md">Pasos</span>
-            <span id="daily-steps-badge" class="pill pill--neutral num">...</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="goal-edit-pill num" data-daily-action="toggle-edit-goal">
+                Meta ${U.formatNum(stepGoal, 0)} ✎
+              </button>
+              <span id="daily-steps-badge" class="pill pill--neutral num">...</span>
+            </div>
           </div>
 
-          <div class="seg-pill" role="group" aria-label="Modo de pasos">
-            <button type="button" class="seg-pill__btn ${log.stepMode === 'exams' ? 'is-active' : ''}" data-daily-action="set-step-mode" data-mode="exams">
-              <span>Exámenes</span>
-              <span class="seg-pill__sub num">7.500–8.500</span>
-            </button>
-            <button type="button" class="seg-pill__btn ${log.stepMode === 'vacation' ? 'is-active' : ''}" data-daily-action="set-step-mode" data-mode="vacation">
-              <span>Vacaciones</span>
-              <span class="seg-pill__sub num">10.000–12.000</span>
-            </button>
-          </div>
+          ${editingGoal ? `
+            <form id="form-step-goal" class="inline-form-row">
+              <input id="input-step-goal" type="text" inputmode="numeric" pattern="[0-9]*" class="field-input num" value="${stepGoal}" aria-label="Nueva meta diaria de pasos" />
+              <button type="submit" class="btn btn--primary" style="padding:0 16px;">OK</button>
+            </form>
+          ` : ''}
 
           <div class="steps-hero">
             <span class="steps-big num" id="daily-steps-big">${U.formatNum(log.steps || 0, 0)}</span>
-            <span class="label-sm num">${U.escapeHtml(mode.rangeLabel)}</span>
+            <span class="label-sm num">/ ${U.formatNum(stepGoal, 0)}</span>
           </div>
 
           <div class="steps-bar">
             <div class="steps-bar__fill" id="daily-steps-fill" style="width:0%;"></div>
-            <div class="steps-bar__min-mark" id="daily-steps-min-mark"></div>
           </div>
 
           <input
@@ -226,22 +254,28 @@
           </div>
         </section>
 
-        <section class="card">
-          <div class="clean-row">
-            <span class="clean-row__title">Piscina</span>
-            <button type="button" class="switch ${log.pool ? 'is-on' : ''}" data-daily-action="toggle-habit" data-habit="pool" role="switch" aria-checked="${log.pool ? 'true' : 'false'}" aria-label="Piscina">
-              <span class="switch__thumb"></span>
+        <!-- Actividades extra personalizables (compacto si está vacío) -->
+        <section class="card ${customActs.length || addingActivity ? 'stack-sm' : 'card--compact'}">
+          <div class="row-between">
+            <span class="title-md">Actividades</span>
+            <button type="button" class="goal-edit-pill" data-daily-action="toggle-add-act">
+              ${addingActivity ? 'Cerrar' : '+ Añadir'}
             </button>
           </div>
 
-          <div class="clean-row">
-            <span class="clean-row__title">Pádel</span>
-            <button type="button" class="switch ${log.padel ? 'is-on' : ''}" data-daily-action="toggle-habit" data-habit="padel" role="switch" aria-checked="${log.padel ? 'true' : 'false'}" aria-label="Pádel">
-              <span class="switch__thumb"></span>
-            </button>
-          </div>
+          ${addingActivity ? `
+            <form id="form-add-custom-act" class="inline-form-row">
+              <input id="input-new-custom-act" type="text" class="field-input" placeholder="Ej. Caminar, Pilates, Correr..." required />
+              <button type="submit" class="btn btn--primary" style="padding:0 16px;">Añadir</button>
+            </form>
+          ` : ''}
 
-          <div class="clean-row">
+          ${customActs.length ? `<div>${activitiesListHtml}</div>` : ''}
+        </section>
+
+        <!-- Peso corporal opcional -->
+        <section class="card card--compact">
+          <div class="clean-row" style="min-height:48px;padding:0;">
             <div>
               <div class="clean-row__title">Peso corporal</div>
               <div class="clean-row__meta num" id="daily-weight-avg">${avg7d !== null ? `Media 7d: ${U.formatNum(avg7d, 1)} kg` : ''}</div>
@@ -262,10 +296,11 @@
           </div>
         </section>
 
+        <!-- Calendario minimalista -->
         <section class="card stack-md">
           <div class="row-between">
             <span class="title-md">${U.escapeHtml(U.formatMonthYear(selDateObj.getFullYear(), selDateObj.getMonth()))}</span>
-            <div class="seg-pill" style="width:154px;">
+            <div class="seg-pill" style="width:150px;">
               <button type="button" class="seg-pill__btn ${calMode === 'week' ? 'is-active' : ''}" style="min-height:38px;" data-daily-action="set-cal-mode" data-cal="week">Semana</button>
               <button type="button" class="seg-pill__btn ${calMode === 'month' ? 'is-active' : ''}" style="min-height:38px;" data-daily-action="set-cal-mode" data-cal="month">Mes</button>
             </div>
@@ -289,16 +324,43 @@
           <div class="cal-legend">
             <span class="cal-legend__item"><span class="cal-dot cal-dot--train"></span>Entreno</span>
             <span class="cal-legend__item"><span class="cal-dot cal-dot--steps"></span>Pasos</span>
-            <span class="cal-legend__item"><span class="cal-dot cal-dot--sport"></span>Deporte</span>
+            <span class="cal-legend__item"><span class="cal-dot cal-dot--sport"></span>Actividad</span>
           </div>
         </section>
       `;
 
-      updateStepsDomInPlace(container, log);
+      updateStepsDomInPlace(container, log, stepGoal);
     },
 
     bindEvents(container) {
       const U = GymApp.utils;
+
+      container.addEventListener('submit', (e) => {
+        const state = GymApp.state;
+        if (e.target.id === 'form-step-goal') {
+          e.preventDefault();
+          const val = U.parseIntSafe(container.querySelector('#input-step-goal').value);
+          if (val && val >= 1000) {
+            state.stepGoal = val;
+            editingGoal = false;
+            GymApp.save();
+            GymApp.render();
+          }
+          return;
+        }
+
+        if (e.target.id === 'form-add-custom-act') {
+          e.preventDefault();
+          const inp = container.querySelector('#input-new-custom-act');
+          const name = (inp && inp.value ? inp.value : '').trim();
+          if (!name) return;
+          state.customActivities = state.customActivities || [];
+          state.customActivities.push({ id: U.uid('act'), name });
+          addingActivity = false;
+          GymApp.save();
+          GymApp.render();
+        }
+      });
 
       container.addEventListener('input', (e) => {
         const state = GymApp.state;
@@ -308,7 +370,7 @@
         if (e.target.id === 'input-daily-steps') {
           log.steps = U.parseIntSafe(e.target.value) || 0;
           GymApp.save();
-          updateStepsDomInPlace(container, log);
+          updateStepsDomInPlace(container, log, state.stepGoal);
           return;
         }
 
@@ -333,7 +395,6 @@
         if (!btn) return;
         const action = btn.dataset.dailyAction;
         const dateKey = state.ui.selectedDateKey || U.toDateKey();
-        const log = getDayLog(state, dateKey);
 
         if (action === 'shift-day') {
           state.ui.selectedDateKey = U.shiftDateKey(dateKey, parseInt(btn.dataset.delta, 10) || 0);
@@ -353,20 +414,39 @@
           GymApp.render();
           return;
         }
-        if (action === 'set-step-mode') {
-          log.stepMode = btn.dataset.mode;
-          GymApp.save();
+        if (action === 'toggle-edit-goal') {
+          editingGoal = !editingGoal;
+          GymApp.render();
+          return;
+        }
+        if (action === 'toggle-add-act') {
+          addingActivity = !addingActivity;
           GymApp.render();
           return;
         }
         if (action === 'add-steps') {
+          const log = getDayLog(state, dateKey);
           log.steps = Math.max(0, (log.steps || 0) + (parseInt(btn.dataset.amount, 10) || 0));
           GymApp.save();
           GymApp.render();
           return;
         }
-        if (action === 'toggle-habit') {
-          log[btn.dataset.habit] = !log[btn.dataset.habit];
+        if (action === 'toggle-custom-act') {
+          const log = getDayLog(state, dateKey);
+          const id = btn.dataset.actId;
+          log.activities[id] = !log.activities[id];
+          GymApp.save();
+          GymApp.render();
+          return;
+        }
+        if (action === 'remove-custom-act') {
+          if (!btn.dataset.confirmed) {
+            btn.dataset.confirmed = '1';
+            btn.textContent = '¿?';
+            return;
+          }
+          const id = btn.dataset.actId;
+          state.customActivities = (state.customActivities || []).filter((a) => a.id !== id);
           GymApp.save();
           GymApp.render();
           return;

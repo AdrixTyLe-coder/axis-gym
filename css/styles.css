@@ -98,12 +98,17 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: calc(10px + var(--safe-top)) calc(16px + var(--safe-right)) 10px calc(16px + var(--safe-left));
+  padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 10px calc(14px + var(--safe-left));
   min-height: calc(var(--header-height) + var(--safe-top));
-  background-color: rgba(10, 10, 12, 0.92);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: rgba(10, 10, 12, 0.96);
   border-bottom: 1px solid var(--border);
+}
+
+.top-bar[hidden],
+.bottom-nav[hidden],
+.desc-pill[hidden],
+.timer-ios-btn[hidden] {
+  display: none !important;
 }
 
 .top-bar__brand {
@@ -121,7 +126,7 @@ textarea {
 }
 
 .brand-title {
-  font-size: 20px;
+  font-size: clamp(18px, 4.6vw, 21px);
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text-primary);
@@ -208,7 +213,7 @@ textarea {
 
 .title-lg {
   margin: 0;
-  font-size: 22px;
+  font-size: clamp(19px, 5vw, 23px);
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text-primary);
@@ -448,26 +453,43 @@ textarea {
    ========================================================================== */
 
 .day-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
   gap: 8px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  padding-bottom: 2px;
+}
+
+.day-strip::-webkit-scrollbar {
+  display: none;
 }
 
 .day-pill {
+  flex: 1 0 auto;
+  min-width: 78px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
   min-height: 54px;
-  padding: 6px 6px;
+  padding: 6px 10px;
   background-color: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 14px;
   color: var(--text-secondary);
   cursor: pointer;
   position: relative;
-  min-width: 0;
+  scroll-snap-align: start;
+}
+
+.day-pill--add {
+  flex: 0 0 auto;
+  min-width: 66px;
+  border-style: dashed;
+  border-color: var(--border-strong);
 }
 
 .day-pill__dow {
@@ -905,13 +927,12 @@ textarea {
   padding: 0 18px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--accent-border);
-  background-color: #16161A;
+  background-color: #1A1A20;
   color: var(--text-primary);
   display: inline-flex;
   align-items: center;
   gap: 10px;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
 .timer-mini-pill[hidden] {
@@ -980,9 +1001,7 @@ textarea {
   position: fixed;
   inset: 0;
   z-index: 75;
-  background-color: rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: rgba(0, 0, 0, 0.84);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -1063,6 +1082,10 @@ textarea {
   align-items: center;
 }
 
+.timer-footer-row.is-single {
+  grid-template-columns: 1fr;
+}
+
 .timer-ios-btn {
   display: inline-flex;
   align-items: center;
@@ -1118,14 +1141,16 @@ textarea {
 
 .timer-ring-box {
   position: relative;
-  width: 212px;
-  height: 212px;
+  width: clamp(180px, 50vw, 212px);
+  height: clamp(180px, 50vw, 212px);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .timer-ring-svg {
+  width: 100%;
+  height: 100%;
   transform: rotate(-90deg);
 }
 
@@ -1156,7 +1181,7 @@ textarea {
 }
 
 .timer-ring__clock {
-  font-size: 46px;
+  font-size: clamp(36px, 10vw, 46px);
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1;
@@ -1291,7 +1316,7 @@ textarea {
 }
 
 .steps-big {
-  font-size: 34px;
+  font-size: clamp(26px, 7.5vw, 34px);
   font-weight: 800;
   letter-spacing: -0.03em;
   color: var(--text-primary);
@@ -1502,7 +1527,7 @@ textarea {
 }
 
 .vol-hero__num {
-  font-size: 34px;
+  font-size: clamp(26px, 7.5vw, 34px);
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.05;
@@ -1733,9 +1758,7 @@ textarea {
   z-index: 50;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  background-color: rgba(16, 16, 20, 0.94);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background-color: #111116;
   border-top: 1px solid var(--border);
   padding-bottom: var(--safe-bottom);
 }
@@ -1771,9 +1794,7 @@ textarea {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background-color: rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: rgba(0, 0, 0, 0.84);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -1898,4 +1919,363 @@ textarea {
 
 .text-accent {
   color: var(--accent);
+}
+
+/* ==========================================================================
+   V2 COMPONENTS: Onboarding, Routine Builder, Effort Strip, Muscle Bars
+   ========================================================================== */
+
+.onb-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: calc(16px + var(--safe-top));
+}
+
+.onb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.onb-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.onb-choice {
+  width: 100%;
+  padding: 18px 16px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.onb-choice:active {
+  transform: scale(0.99);
+}
+
+.onb-choice--accent {
+  border-color: var(--accent-border);
+  background-color: rgba(198, 255, 0, 0.06);
+}
+
+.onb-choice__title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.onb-import-row {
+  display: flex;
+  justify-content: center;
+  padding-top: 6px;
+}
+
+.link-btn {
+  min-height: 44px;
+  padding: 6px 12px;
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.link-btn:active {
+  color: var(--accent);
+}
+
+/* Routine Builder & Chips */
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip-opt {
+  min-height: 40px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background-color: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip-opt.is-active {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.ed-day-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ed-ex-card {
+  padding: 12px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ed-ex-card__info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ed-ex-card__name {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.ed-ex-card__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ed-ex-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ed-icon-btn {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-card-soft);
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ed-icon-btn--del {
+  color: var(--err);
+  border-color: rgba(239, 68, 68, 0.28);
+  background-color: var(--err-tint);
+}
+
+/* Effort / Fatigue 3-pill strip */
+.effort-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.effort-btn {
+  min-height: 40px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background-color: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.effort-btn.is-active.is-easy {
+  background-color: var(--accent-tint);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.effort-btn.is-active.is-just_right {
+  background-color: var(--ok-tint);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: var(--ok);
+}
+
+.effort-btn.is-active.is-limit {
+  background-color: var(--warn-tint);
+  border-color: rgba(245, 158, 11, 0.5);
+  color: var(--warn);
+}
+
+.ex-collapsed-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ex-collapsed-row__right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ex-collapsed-effort {
+  padding: 0 4px;
+}
+
+/* Diario editable goal & inline add */
+.goal-edit-pill {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background-color: var(--bg-card-soft);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.inline-form-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Progreso muscle group bars */
+.muscle-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.muscle-row__name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.muscle-track {
+  width: 100%;
+  height: 7px;
+  background-color: #24242B;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.muscle-track__fill {
+  height: 100%;
+  background-color: var(--accent);
+  border-radius: 999px;
+}
+
+/* Settings Routine Editor trigger row */
+.settings-nav-row {
+  width: 100%;
+  min-height: 48px;
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* ==========================================================================
+   UNIVERSAL RESPONSIVE BREAKPOINTS (<= 390px iPhone 14 / Android & <= 340px)
+   ========================================================================== */
+
+@media (max-width: 390px) {
+  .main-content {
+    padding-left: calc(10px + var(--safe-left));
+    padding-right: calc(10px + var(--safe-right));
+  }
+
+  .card,
+  .ex-card {
+    padding: 12px;
+  }
+
+  .sets-head,
+  .set-row {
+    grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr) 46px;
+    gap: 6px;
+  }
+
+  .sets-head--time,
+  .set-row--time {
+    grid-template-columns: 32px minmax(0, 1fr) 74px 46px;
+    gap: 6px;
+  }
+
+  .set-check {
+    width: 46px;
+  }
+
+  .set-input {
+    padding: 0 6px;
+  }
+
+  .quick-chips {
+    gap: 6px;
+  }
+
+  .quick-chip {
+    font-size: 12px;
+    padding: 0 4px;
+  }
+}
+
+@media (max-width: 340px) {
+  .sets-head,
+  .set-row {
+    grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) 44px;
+    gap: 5px;
+  }
+
+  .set-check {
+    width: 44px;
+  }
+
+  .timer-presets {
+    gap: 5px;
+  }
+
+  .timer-preset-pill {
+    font-size: 12px;
+  }
 }

@@ -1,35 +1,22 @@
 /* ==========================================================================
-   js/data.js — Datos iniciales precargados, perfil y utilidades de formato
+   js/data.js — Plantilla PPL v2, catálogo muscular, presets y utilidades
    ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 
-  GymApp.PROFILE = {
-    goal: 'Recomposición corporal',
-    sex: 'Hombre',
-    age: 24,
-    heightCm: 170,
-    weightKg: 70
-  };
+  GymApp.MUSCLE_GROUPS = [
+    'Pecho',
+    'Espalda',
+    'Hombro',
+    'Pierna',
+    'Glúteo',
+    'Bíceps',
+    'Tríceps',
+    'Core',
+    'Otro'
+  ];
 
-  GymApp.STEP_MODES = {
-    exams: {
-      id: 'exams',
-      label: 'Época de exámenes',
-      shortLabel: 'Exámenes',
-      min: 7500,
-      max: 8500,
-      rangeLabel: '7.500 – 8.500'
-    },
-    vacation: {
-      id: 'vacation',
-      label: 'Vacaciones',
-      shortLabel: 'Vacaciones',
-      min: 10000,
-      max: 12000,
-      rangeLabel: '10.000 – 12.000'
-    }
-  };
+  GymApp.DAY_TAGS = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
 
   GymApp.TIMER_PRESETS = [
     { sec: 60, label: '60s' },
@@ -38,134 +25,252 @@
     { sec: 150, label: '2m30s' }
   ];
 
-  function createDefaultRoutine() {
+  GymApp.EFFORT_OPTIONS = [
+    { id: 'easy', label: 'Sobrado' },
+    { id: 'just_right', label: 'Justo' },
+    { id: 'limit', label: 'Al límite' }
+  ];
+
+  const LEGACY_MUSCLE_MAP = {
+    wed_incline_db: 'Pecho',
+    wed_lat_pulldown: 'Espalda',
+    wed_lat_raise: 'Hombro',
+    wed_bb_row: 'Espalda',
+    wed_bb_curl: 'Bíceps',
+    wed_tri_vbar: 'Tríceps',
+    thu_leg_press: 'Pierna',
+    thu_leg_curl: 'Pierna',
+    thu_rev_lunge: 'Glúteo',
+    thu_calf_raise: 'Pierna',
+    thu_rkc_plank: 'Core',
+    sat_incline_machine: 'Pecho',
+    sat_uni_row: 'Espalda',
+    sat_incline_db_fly: 'Pecho',
+    sat_low_to_high_fly: 'Pecho',
+    sat_lat_raise: 'Hombro',
+    sat_facepull: 'Hombro',
+    sat_incline_curl: 'Bíceps',
+    sat_tri_vbar: 'Tríceps',
+    sat_tri_ext: 'Tríceps',
+    sat_cable_crunch: 'Core'
+  };
+
+  function inferMuscleGroup(ex) {
+    if (!ex) return 'Otro';
+    if (ex.muscleGroup && GymApp.MUSCLE_GROUPS.includes(ex.muscleGroup)) return ex.muscleGroup;
+    if (ex.id && LEGACY_MUSCLE_MAP[ex.id]) return LEGACY_MUSCLE_MAP[ex.id];
+    const n = String(ex.name || '').toLowerCase();
+    if (/pecho|press.*banca|press inclinado|apertura|cruce|fondos/.test(n)) return 'Pecho';
+    if (/espalda|jal[oó]n|remo|dominada|pullover/.test(n)) return 'Espalda';
+    if (/hombro|lateral|militar|facepull|p[aá]jaro|deltoid/.test(n)) return 'Hombro';
+    if (/gl[uú]teo|hip thrust|zancada|b[uú]lgara|rumano/.test(n)) return 'Glúteo';
+    if (/pierna|sentadilla|prensa|hack|femoral|cu[aá]driceps|talon|gemelo/.test(n)) return 'Pierna';
+    if (/b[ií]ceps|curl(?! femoral)|martillo/.test(n)) return 'Bíceps';
+    if (/tr[ií]ceps|franc[eé]s|extensi[oó]n.*polea/.test(n)) return 'Tríceps';
+    if (/core|plancha|crunch|abdom|rodillas/.test(n)) return 'Core';
+    return 'Otro';
+  }
+
+  GymApp.inferMuscleGroup = inferMuscleGroup;
+
+  /**
+   * Plantilla PPL limpia (3 días: Empuje, Tirón, Pierna) para usuarios nuevos.
+   * Sin pesos predefinidos: se autocalibran en la primera sesión.
+   */
+  function createPPLTemplate() {
     return [
       {
-        id: 'wed',
-        dow: 'MIÉ',
-        weekdayNum: 3,
-        shortLabel: 'Torso A',
-        title: 'Torso A',
-        subtitle: 'Pecho superior, espalda, hombro lateral y brazos',
-        rirRule: 'RIR 1–2 (dejar 1–2 reps buenas en reserva).',
+        id: 'ppl_push',
+        dow: 'D1',
+        weekdayNum: null,
+        shortLabel: 'Empuje',
+        title: 'Empuje',
         exercises: [
           {
-            id: 'wed_incline_db',
+            id: 'ppl_bench',
             type: 'strength',
-            name: 'Press inclinado con mancuernas (30°)',
+            name: 'Press de banca',
+            muscleGroup: 'Pecho',
             sets: 4,
             repMin: 6,
             repMax: 10,
             repSuffix: '',
             restSec: 150,
-            initialLastRecord: '2×25 kg, 2×22,5 kg',
-            targetWeight: 22.5,
+            initialLastRecord: '',
+            targetWeight: null,
             unit: 'kg',
-            equipment: 'dumbbell',
-            incrementKg: 2.5,
-            note: ''
+            equipment: 'barbell',
+            incrementKg: 2.5
           },
           {
-            id: 'wed_lat_pulldown',
+            id: 'ppl_incline_db',
             type: 'strength',
-            name: 'Jalón al pecho en polea (agarre prono medio)',
-            sets: 4,
+            name: 'Press inclinado con mancuernas',
+            muscleGroup: 'Pecho',
+            sets: 3,
             repMin: 8,
             repMax: 12,
             repSuffix: '',
             restSec: 120,
-            initialLastRecord: '2×45 kg, 1×39 kg, 1×32 kg',
-            targetWeight: 39,
+            initialLastRecord: '',
+            targetWeight: null,
             unit: 'kg',
-            equipment: 'cable',
-            incrementKg: 2.5,
-            note: ''
+            equipment: 'dumbbell',
+            incrementKg: 2.5
           },
           {
-            id: 'wed_lat_raise',
-            exerciseKey: 'lat_raise_cable_uni',
+            id: 'ppl_ohp',
             type: 'strength',
-            name: 'Elevaciones laterales en polea unilateral',
+            name: 'Press militar con mancuernas',
+            muscleGroup: 'Hombro',
+            sets: 3,
+            repMin: 8,
+            repMax: 12,
+            repSuffix: '',
+            restSec: 120,
+            initialLastRecord: '',
+            targetWeight: null,
+            unit: 'kg',
+            equipment: 'dumbbell',
+            incrementKg: 2.5
+          },
+          {
+            id: 'ppl_lat_raise',
+            type: 'strength',
+            name: 'Elevaciones laterales',
+            muscleGroup: 'Hombro',
             sets: 4,
             repMin: 12,
             repMax: 15,
-            repSuffix: '/ lado',
+            repSuffix: '',
             restSec: 60,
-            initialLastRecord: '2×9 kg (2ª a 8 reps), 2×5 kg (~12 reps)',
-            targetWeight: 5,
+            initialLastRecord: '',
+            targetWeight: null,
             unit: 'kg',
             equipment: 'cable',
-            incrementKg: 2.5,
-            weightSteps: [5, 7.5, 9, 11.5, 14],
-            setupNote: '',
-            note: ''
+            incrementKg: 2.5
           },
           {
-            id: 'wed_bb_row',
+            id: 'ppl_tri_ext',
             type: 'strength',
-            name: 'Remo con barra larga',
-            sets: 3,
-            repMin: 8,
-            repMax: 12,
-            repSuffix: '',
-            restSec: 120,
-            initialLastRecord: '2×39 kg, 1×32 kg',
-            targetWeight: 39,
-            unit: 'kg',
-            equipment: 'barbell',
-            incrementKg: 2.5,
-            note: '32 kg fijos si no llegas a 8 reps'
-          },
-          {
-            id: 'wed_bb_curl',
-            type: 'strength',
-            name: 'Curl de bíceps con barra',
+            name: 'Extensión de tríceps en polea',
+            muscleGroup: 'Tríceps',
             sets: 3,
             repMin: 10,
             repMax: 12,
             repSuffix: '',
             restSec: 90,
-            initialLastRecord: '2×5 kg/lado (2ª a 8 reps), 1×2,5 kg/lado',
-            targetWeight: 5,
-            unit: 'kg/lado',
-            equipment: 'barbell',
-            incrementKg: 1.25,
-            note: ''
-          },
-          {
-            id: 'wed_tri_vbar',
-            exerciseKey: 'tri_vbar_cable',
-            type: 'strength',
-            name: 'Extensión de tríceps en polea (agarre V)',
-            sets: 3,
-            repMin: 10,
-            repMax: 12,
-            repSuffix: '',
-            restSec: 90,
-            initialLastRecord: '1×50 kg (10 reps), 1×45 kg, 1×40 kg',
-            targetWeight: 45,
+            initialLastRecord: '',
+            targetWeight: null,
             unit: 'kg',
             equipment: 'cable',
-            incrementKg: 2.5,
-            note: ''
+            incrementKg: 2.5
           }
         ]
       },
       {
-        id: 'thu',
-        dow: 'JUE',
-        weekdayNum: 4,
-        shortLabel: 'Pierna',
-        title: 'Pierna Atlética, Core y Piscina',
-        subtitle: 'Pierna atlética, core y bloque de piscina',
-        rirRule: 'RIR 2–3 (evitar agujetas limitantes para el pádel del viernes). Sin peso muerto rumano ni paseo del granjero.',
+        id: 'ppl_pull',
+        dow: 'D2',
+        weekdayNum: null,
+        shortLabel: 'Tirón',
+        title: 'Tirón',
         exercises: [
           {
-            id: 'thu_leg_press',
+            id: 'ppl_pulldown',
             type: 'strength',
-            name: 'Prensa inclinada o Sentadilla Hack',
+            name: 'Jalón al pecho o dominadas',
+            muscleGroup: 'Espalda',
+            sets: 4,
+            repMin: 8,
+            repMax: 12,
+            repSuffix: '',
+            restSec: 120,
+            initialLastRecord: '',
+            targetWeight: null,
+            unit: 'kg',
+            equipment: 'cable',
+            incrementKg: 2.5
+          },
+          {
+            id: 'ppl_row',
+            type: 'strength',
+            name: 'Remo en máquina o con barra',
+            muscleGroup: 'Espalda',
             sets: 3,
             repMin: 8,
+            repMax: 12,
+            repSuffix: '',
+            restSec: 120,
+            initialLastRecord: '',
+            targetWeight: null,
+            unit: 'kg',
+            equipment: 'machine',
+            incrementKg: 2.5
+          },
+          {
+            id: 'ppl_facepull',
+            type: 'strength',
+            name: 'Facepull en polea',
+            muscleGroup: 'Hombro',
+            sets: 3,
+            repMin: 12,
+            repMax: 15,
+            repSuffix: '',
+            restSec: 60,
+            initialLastRecord: '',
+            targetWeight: null,
+            unit: 'kg',
+            equipment: 'cable',
+            incrementKg: 2.5
+          },
+          {
+            id: 'ppl_curl',
+            type: 'strength',
+            name: 'Curl de bíceps',
+            muscleGroup: 'Bíceps',
+            sets: 3,
+            repMin: 10,
+            repMax: 12,
+            repSuffix: '',
+            restSec: 90,
+            initialLastRecord: '',
+            targetWeight: null,
+            unit: 'kg',
+            equipment: 'barbell',
+            incrementKg: 2.5
+          },
+          {
+            id: 'ppl_hammer',
+            type: 'strength',
+            name: 'Curl martillo',
+            muscleGroup: 'Bíceps',
+            sets: 3,
+            repMin: 10,
+            repMax: 12,
+            repSuffix: '',
+            restSec: 60,
+            initialLastRecord: '',
+            targetWeight: null,
+            unit: 'kg',
+            equipment: 'dumbbell',
+            incrementKg: 2.5
+          }
+        ]
+      },
+      {
+        id: 'ppl_legs',
+        dow: 'D3',
+        weekdayNum: null,
+        shortLabel: 'Pierna',
+        title: 'Pierna',
+        exercises: [
+          {
+            id: 'ppl_squat',
+            type: 'strength',
+            name: 'Sentadilla o Prensa inclinada',
+            muscleGroup: 'Pierna',
+            sets: 4,
+            repMin: 6,
             repMax: 10,
             repSuffix: '',
             restSec: 150,
@@ -173,13 +278,29 @@
             targetWeight: null,
             unit: 'kg',
             equipment: 'machine',
-            incrementKg: 2.5,
-            note: ''
+            incrementKg: 2.5
           },
           {
-            id: 'thu_leg_curl',
+            id: 'ppl_rdl',
             type: 'strength',
-            name: 'Curl femoral tumbado o sentado',
+            name: 'Peso muerto rumano',
+            muscleGroup: 'Glúteo',
+            sets: 3,
+            repMin: 8,
+            repMax: 10,
+            repSuffix: '',
+            restSec: 120,
+            initialLastRecord: '',
+            targetWeight: null,
+            unit: 'kg',
+            equipment: 'barbell',
+            incrementKg: 2.5
+          },
+          {
+            id: 'ppl_leg_curl',
+            type: 'strength',
+            name: 'Curl femoral',
+            muscleGroup: 'Pierna',
             sets: 3,
             repMin: 10,
             repMax: 12,
@@ -189,29 +310,13 @@
             targetWeight: null,
             unit: 'kg',
             equipment: 'machine',
-            incrementKg: 2.5,
-            note: ''
+            incrementKg: 2.5
           },
           {
-            id: 'thu_rev_lunge',
+            id: 'ppl_calves',
             type: 'strength',
-            name: 'Zancada atrás con mancuernas (o búlgara ligera)',
-            sets: 3,
-            repMin: 8,
-            repMax: 10,
-            repSuffix: '/ pierna',
-            restSec: 90,
-            initialLastRecord: '',
-            targetWeight: null,
-            unit: 'kg',
-            equipment: 'dumbbell',
-            incrementKg: 2.5,
-            note: ''
-          },
-          {
-            id: 'thu_calf_raise',
-            type: 'strength',
-            name: 'Elevación de talones de pie o en prensa',
+            name: 'Elevación de talones',
+            muscleGroup: 'Pierna',
             sets: 3,
             repMin: 12,
             repMax: 15,
@@ -221,13 +326,13 @@
             targetWeight: null,
             unit: 'kg',
             equipment: 'machine',
-            incrementKg: 2.5,
-            note: ''
+            incrementKg: 2.5
           },
           {
-            id: 'thu_rkc_plank',
+            id: 'ppl_plank',
             type: 'time',
-            name: 'Plancha abdominal con retroversión pélvica (RKC)',
+            name: 'Plancha abdominal',
+            muscleGroup: 'Core',
             sets: 3,
             repMin: 30,
             repMax: 45,
@@ -237,191 +342,17 @@
             targetWeight: null,
             unit: 's',
             equipment: 'bodyweight',
-            incrementKg: 5,
-            note: 'Máxima tensión de glúteos y abdomen con retroversión pélvica'
-          },
-          {
-            id: 'thu_pool',
-            type: 'activity',
-            activityType: 'pool',
-            name: 'Bloque Piscina',
-            targetLabel: '20–25 min',
-            defaultMinutes: 25,
-            description: 'Nado continuo suave-moderado (crol o espalda)',
-            optional: false
-          }
-        ]
-      },
-      {
-        id: 'fri',
-        dow: 'VIE',
-        weekdayNum: 5,
-        shortLabel: 'Pádel',
-        title: 'Pádel',
-        subtitle: 'Partido de pádel · Sensaciones y recuperación activa',
-        rirRule: 'Registra el partido completado, nivel de energía/sensaciones (1–5) y nota rápida.',
-        exercises: [
-          {
-            id: 'fri_padel',
-            type: 'activity',
-            activityType: 'padel',
-            name: 'Partido de pádel',
-            targetLabel: '60 min',
-            defaultMinutes: 60,
-            description: 'Partido de pádel · 60 min',
-            optional: false
-          }
-        ]
-      },
-      {
-        id: 'sat',
-        dow: 'SÁB',
-        weekdayNum: 6,
-        shortLabel: 'Torso B',
-        title: 'Torso B',
-        subtitle: 'Hombro 3D, pecho alto, espalda, brazos y abdomen',
-        rirRule: 'RIR 1–2.',
-        exercises: [
-          {
-            id: 'sat_incline_machine',
-            type: 'strength',
-            name: 'Press inclinado en máquina o Multipower (30°)',
-            sets: 3,
-            repMin: 8,
-            repMax: 12,
-            repSuffix: '',
-            restSec: 120,
-            initialLastRecord: '',
-            targetWeight: null,
-            unit: 'kg',
-            equipment: 'machine',
-            incrementKg: 2.5,
-            note: ''
-          },
-          {
-            id: 'sat_uni_row',
-            type: 'strength',
-            name: 'Remo unilateral con mancuerna o en máquina',
-            sets: 3,
-            repMin: 8,
-            repMax: 12,
-            repSuffix: '/ lado',
-            restSec: 90,
-            initialLastRecord: '',
-            targetWeight: null,
-            unit: 'kg',
-            equipment: 'dumbbell',
-            incrementKg: 2.5,
-            note: ''
-          },
-          {
-            id: 'sat_incline_db_fly',
-            type: 'strength',
-            name: 'Aperturas con mancuernas en banco inclinado (30°)',
-            sets: 3,
-            repMin: 12,
-            repMax: 15,
-            repSuffix: '',
-            restSec: 90,
-            initialLastRecord: '',
-            targetWeight: null,
-            unit: 'kg',
-            equipment: 'dumbbell',
-            incrementKg: 2.5,
-            note: ''
-          },
-          {
-            id: 'sat_lat_raise',
-            exerciseKey: 'lat_raise_cable_uni',
-            type: 'strength',
-            name: 'Elevaciones laterales en polea unilateral',
-            sets: 3,
-            repMin: 12,
-            repMax: 15,
-            repSuffix: '/ lado',
-            restSec: 60,
-            initialLastRecord: 'Ref. miércoles: 5 kg',
-            targetWeight: 5,
-            unit: 'kg',
-            equipment: 'cable',
-            incrementKg: 2.5,
-            weightSteps: [5, 7.5, 9, 11.5, 14],
-            setupNote: '',
-            note: ''
-          },
-          {
-            id: 'sat_facepull',
-            type: 'strength',
-            name: 'Facepull en polea alta con cuerda',
-            sets: 3,
-            repMin: 12,
-            repMax: 15,
-            repSuffix: '',
-            restSec: 60,
-            initialLastRecord: '',
-            targetWeight: null,
-            unit: 'kg',
-            equipment: 'cable',
-            incrementKg: 2.5,
-            note: ''
-          },
-          {
-            id: 'sat_incline_curl',
-            type: 'strength',
-            name: 'Curl inclinado con mancuernas',
-            sets: 3,
-            repMin: 10,
-            repMax: 12,
-            repSuffix: '',
-            restSec: 90,
-            initialLastRecord: '',
-            targetWeight: null,
-            unit: 'kg',
-            equipment: 'dumbbell',
-            incrementKg: 2.5,
-            note: ''
-          },
-          {
-            id: 'sat_tri_vbar',
-            exerciseKey: 'tri_vbar_cable',
-            type: 'strength',
-            name: 'Extensión de tríceps en polea (agarre V)',
-            sets: 3,
-            repMin: 10,
-            repMax: 12,
-            repSuffix: '',
-            restSec: 90,
-            initialLastRecord: 'Ref. miércoles: 45 kg',
-            targetWeight: 45,
-            unit: 'kg',
-            equipment: 'cable',
-            incrementKg: 2.5,
-            note: ''
-          },
-          {
-            id: 'sat_cable_crunch',
-            type: 'strength',
-            name: 'Crunch en polea alta (o elevaciones de rodillas colgado)',
-            sets: 3,
-            repMin: 10,
-            repMax: 15,
-            repSuffix: '',
-            restSec: 60,
-            initialLastRecord: '',
-            targetWeight: null,
-            unit: 'kg',
-            equipment: 'cable',
-            incrementKg: 2.5,
-            note: ''
+            incrementKg: 5
           }
         ]
       }
     ];
   }
 
-  GymApp.createDefaultRoutine = createDefaultRoutine;
+  GymApp.createPPLTemplate = createPPLTemplate;
+  GymApp.createDefaultRoutine = createPPLTemplate;
 
-  /* ---- Formatters & Parsers (Spanish decimal comma + iOS safe) ---- */
+  /* ---- Formatters & Parsers ---- */
 
   GymApp.utils = {
     escapeHtml(str) {
@@ -531,7 +462,7 @@
 
     getWeekMonday(dateKey) {
       const d = GymApp.utils.fromDateKey(dateKey);
-      const dow = d.getDay(); // 0=Sun..6=Sat
+      const dow = d.getDay();
       const diff = dow === 0 ? -6 : 1 - dow;
       d.setDate(d.getDate() + diff);
       return d;
@@ -549,11 +480,6 @@
         if (v !== null && v > 0) nums.push(v);
       });
       return Array.from(new Set(nums)).sort((a, b) => a - b);
-    },
-
-    formatWeightSteps(steps) {
-      if (!Array.isArray(steps) || !steps.length) return '';
-      return steps.map((n) => GymApp.utils.formatInputWeight(n)).join('; ');
     },
 
     getNextWeightStep(currentWeight, exDef) {

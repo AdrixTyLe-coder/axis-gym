@@ -1,6 +1,6 @@
 # AXIS — Workout Tracker (PWA)
 
-Aplicación web progresiva desarrollada como proyecto personal durante 2º de DAM para registrar entrenamientos de fuerza y controlar la progresión de cargas desde el móvil. Funciona íntegramente en el cliente, sin frameworks ni backend.
+Aplicación web progresiva desarrollada como proyecto personal durante 2º de DAM para crear rutinas personalizadas, registrar entrenamientos de fuerza y controlar la progresión de cargas desde cualquier móvil (iOS o Android). Funciona íntegramente en el cliente, sin frameworks ni backend.
 
 ## Demo en vivo
 
@@ -8,17 +8,17 @@ https://adrixtyle-coder.github.io/axis-gym/
 
 ## Funcionalidades
 
-- **Registro rápido de series y cargas:** captura peso y repeticiones por serie con confirmación en un toque usando el peso objetivo como referencia y plegado automático al completar un ejercicio.
-- **Lógica de doble progresión:** evalúa de forma determinista el historial de cada ejercicio para indicar cuándo subir peso, mantener carga o revisar fatiga y estancamientos.
-- **Temporizador basado en timestamps:** calcula el tiempo restante comparando `Date.now()` frente a la hora objetivo persistida, evitando desviaciones cuando el navegador pasa a segundo plano o se bloquea la pantalla.
-- **Gráficos SVG nativos:** visualiza volumen acumulado, duración media de las sesiones y evolución histórica por ejercicio sin librerías de terceros.
-- **Persistencia offline y copia de seguridad:** guarda el estado en tiempo real en `localStorage`, incluye soporte offline mediante Service Worker y permite exportar o importar los datos en formato JSON.
+- **Onboarding y constructor de rutinas:** permite empezar con una plantilla PPL (Empuje, Tirón, Pierna) sin pesos predefinidos o crear una rutina propia desde cero añadiendo, editando y reordenando días y ejercicios (fuerza o tiempo, zona muscular, series, rango de repeticiones y descanso).
+- **Registro rápido y control de esfuerzo:** captura series en un toque adoptando el peso objetivo como referencia, pliega automáticamente los ejercicios completados y permite marcar el esfuerzo (`Sobrado`, `Justo`, `Al límite`) para ajustar las recomendaciones de doble progresión.
+- **Temporizador multiplataforma basado en timestamps:** calcula la cuenta atrás y el tiempo excedido (overtime) con `Date.now()` frente a la hora objetivo para evitar pausas en segundo plano; incluye audio pre-cargado para iOS, vibración en Android y acceso opcional a Atajos en iOS.
+- **Progreso gráfico en SVG nativo:** muestra volumen acumulado, duración media de las sesiones, series semanales por zona muscular y evolución histórica por ejercicio sin librerías externas.
+- **Diario personalizable y persistencia offline:** seguimiento de pasos con meta editable, actividades diarias configurables por el usuario, peso corporal, almacenamiento offline en `localStorage` con Service Worker y copias de seguridad en JSON (con migración automática de backups v1 a v2).
 
 ## Stack y decisiones técnicas
 
-- **Frontend:** HTML5 semántico, CSS3 moderno (variables CSS, Grid, soporte `safe-area-inset`) y JavaScript vanilla organizado en módulos independientes.
-- **PWA:** `manifest.json` + Service Worker (`sw.js`) con estrategia *network-first* y respaldo en caché local para uso sin conexión.
-- **Sin dependencias externas:** cero librerías de UI o gráficos; el audio del temporizador se genera con Web Audio API y las gráficas se dibujan directamente en SVG.
+- **Frontend:** HTML5 semántico, CSS3 moderno (variables CSS, Grid fluido, tipografía `clamp()`, `100dvh` y soporte `safe-area-inset`) y JavaScript vanilla modular.
+- **PWA multiplataforma:** `manifest.json` y Service Worker (`sw.js`) con estrategia *network-first* y respaldo offline en caché local, optimizado para pantallas desde `320px` y dispositivos modestos.
+- **Sin dependencias externas:** cero frameworks ni librerías de terceros; las gráficas se renderizan en SVG nativo y el sonido del temporizador utiliza un `.wav` generado en base64 con respaldo Web Audio API.
 
 ## Estructura del proyecto
 
@@ -28,16 +28,16 @@ axis-gym/
 ├── manifest.json       # Metadatos de instalación PWA
 ├── sw.js               # Service Worker (caché offline y actualizaciones)
 ├── css/
-│   └── styles.css      # Estilos responsive orientados a uso móvil
+│   └── styles.css      # Estilos responsive (320px a escritorio)
 ├── js/
-│   ├── app.js          # Controlador de vistas y navegación
-│   ├── data.js         # Estructura base de rutinas y utilidades de formato
-│   ├── storage.js      # Persistencia en localStorage y backup JSON
-│   ├── engine.js       # Reglas de progresión, volumen y duración media
-│   ├── timer.js        # Temporizador de descanso circular con Web Audio API
+│   ├── app.js          # Controlador principal y enrutado de vistas
+│   ├── data.js         # Plantilla PPL, catálogo muscular y utilidades
+│   ├── storage.js      # Persistencia v2, migración automática v1→v2 y JSON
+│   ├── engine.js       # Reglas de progresión, esfuerzo, volumen y zonas
+│   ├── timer.js        # Temporizador circular, overtime, audio iOS y Android
 │   ├── wakelock.js     # Gestión opcional de Screen Wake Lock API
 │   ├── charts.js       # Gráficos de barras y líneas en SVG nativo
-│   └── views/          # Vistas: train.js, daily.js, progress.js, settings.js
+│   └── views/          # onboarding, routine-editor, train, daily, progress, settings
 └── icons/              # Iconos SVG y PNG para pantalla de inicio
 ```
 
@@ -45,4 +45,4 @@ axis-gym/
 
 1. Abre `https://adrixtyle-coder.github.io/axis-gym/` en el navegador del móvil (Safari en iOS o Chrome en Android).
 2. Pulsa **Compartir → Añadir a pantalla de inicio** (iOS) o el menú del navegador → **Instalar aplicación / Añadir a pantalla de inicio** (Android).
-3. Abre **AXIS** desde el icono creado para usarla a pantalla completa y con soporte offline.
+3. Abre **AXIS** desde el icono creado para usarla a pantalla completa y sin conexión.
