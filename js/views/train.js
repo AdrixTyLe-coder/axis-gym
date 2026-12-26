@@ -519,6 +519,31 @@
           });
         }
 
+        // Sincronizar peso objetivo actualizado en ejercicios repetidos entre días (Mié ↔ Sáb)
+        (record.exercises || []).forEach((recEx) => {
+          const recW =
+            recEx.evaluation &&
+            recEx.evaluation.recommendedWeight !== null &&
+            recEx.evaluation.recommendedWeight !== undefined
+              ? recEx.evaluation.recommendedWeight
+              : null;
+          if (recW === null) return;
+          const srcDef = dayDef.exercises.find((x) => x.id === recEx.exerciseId);
+          if (!srcDef) return;
+          if (recEx.evaluation.status === 'increase') {
+            srcDef.targetWeight = recW;
+          }
+          if (srcDef.exerciseKey) {
+            state.routine.forEach((d) => {
+              (d.exercises || []).forEach((other) => {
+                if (other.exerciseKey === srcDef.exerciseKey) {
+                  other.targetWeight = recW;
+                }
+              });
+            });
+          }
+        });
+
         if (record.activities.length > 0) {
           const dk = record.dateKey;
           if (!state.dailyLogs[dk]) {
@@ -737,6 +762,7 @@
         }
 
         if (action === 'toggle-set') {
+          if (GymApp.timer && GymApp.timer.unlockAudio) GymApp.timer.unlockAudio();
           const exId = btn.dataset.exId;
           const setIdx = parseInt(btn.dataset.setIdx, 10);
           const exDef = dayDef.exercises.find((x) => x.id === exId);

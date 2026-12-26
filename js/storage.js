@@ -50,10 +50,17 @@
 
   function migrateRoutineLinks(routine) {
     routine.forEach((day) => {
+      if (day.id === 'sat' && Array.isArray(day.exercises)) {
+        // Elimina bloque de piscina del sábado si existía en localStorage
+        day.exercises = day.exercises.filter((ex) => ex.id !== 'sat_pool_opt');
+      }
       (day.exercises || []).forEach((ex, idx) => {
         if (ex.id === 'wed_lat_raise' || ex.id === 'sat_lat_raise') {
           if (!ex.exerciseKey) ex.exerciseKey = 'lat_raise_cable_uni';
           if (!Array.isArray(ex.weightSteps)) ex.weightSteps = [5, 7.5, 9, 11.5, 14];
+        }
+        if (ex.id === 'wed_tri_vbar' || ex.id === 'sat_tri_vbar') {
+          if (!ex.exerciseKey) ex.exerciseKey = 'tri_vbar_cable';
         }
         // Sustituye Cruces en polea por Aperturas con mancuernas en banco inclinado (30°) en Sábado
         if (day.id === 'sat' && ex.id === 'sat_low_to_high_fly') {
@@ -70,6 +77,26 @@
             targetWeight: null,
             unit: 'kg',
             equipment: 'dumbbell',
+            incrementKg: 2.5,
+            note: ''
+          };
+        }
+        // Sustituye Tríceps cuerda/francés por Extensión de tríceps en polea (agarre V) en Sábado
+        if (day.id === 'sat' && ex.id === 'sat_tri_ext') {
+          day.exercises[idx] = {
+            id: 'sat_tri_vbar',
+            exerciseKey: 'tri_vbar_cable',
+            type: 'strength',
+            name: 'Extensión de tríceps en polea (agarre V)',
+            sets: 3,
+            repMin: 10,
+            repMax: 12,
+            repSuffix: '',
+            restSec: 90,
+            initialLastRecord: 'Ref. miércoles: 45 kg',
+            targetWeight: 45,
+            unit: 'kg',
+            equipment: 'cable',
             incrementKg: 2.5,
             note: ''
           };
@@ -129,6 +156,8 @@
       this.save(fresh);
       try {
         window.localStorage.removeItem('axis_gym_timer_v1');
+        window.localStorage.removeItem('axis_gym_timer_v2');
+        window.localStorage.removeItem('axis_gym_timer_v3');
       } catch (_) {}
       return fresh;
     },

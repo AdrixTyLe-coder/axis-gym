@@ -89,9 +89,21 @@
           <button type="button" class="timer-preset-pill num" data-timer-preset="150">2m30s</button>
         </div>
 
-        <button type="button" class="btn btn--subtle btn--full" id="timer-close-btn" data-timer-action="close">Cerrar</button>
+        <div class="timer-footer-row">
+          <a id="timer-ios-btn" class="timer-ios-btn" href="shortcuts://run-shortcut?name=AxisTimer&amp;input=text&amp;text=90" aria-label="Abrir temporizador nativo de iOS">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="13" r="8"></circle>
+              <path d="M12 9v4l2.5 2"></path>
+              <path d="M9 2h6"></path>
+            </svg>
+            <span>iOS Timer</span>
+          </a>
+          <button type="button" class="btn btn--subtle btn--full" id="timer-close-btn" data-timer-action="close">Cerrar</button>
+        </div>
       </div>
     </aside>
+
+    <audio id="axis-timer-audio" playsinline webkit-playsinline preload="auto"></audio>
 
     <!-- Modal / Post-Workout Summary Sheet -->
     <div id="modal-root" class="modal-backdrop" hidden role="dialog" aria-modal="true"></div>

@@ -134,6 +134,7 @@
           },
           {
             id: 'wed_tri_vbar',
+            exerciseKey: 'tri_vbar_cable',
             type: 'strength',
             name: 'Extensión de tríceps en polea (agarre V)',
             sets: 3,
@@ -381,16 +382,17 @@
             note: ''
           },
           {
-            id: 'sat_tri_ext',
+            id: 'sat_tri_vbar',
+            exerciseKey: 'tri_vbar_cable',
             type: 'strength',
-            name: 'Extensión de tríceps en polea (cuerda o press francés)',
+            name: 'Extensión de tríceps en polea (agarre V)',
             sets: 3,
             repMin: 10,
             repMax: 12,
             repSuffix: '',
             restSec: 90,
-            initialLastRecord: '',
-            targetWeight: null,
+            initialLastRecord: 'Ref. miércoles: 45 kg',
+            targetWeight: 45,
             unit: 'kg',
             equipment: 'cable',
             incrementKg: 2.5,
@@ -411,16 +413,6 @@
             equipment: 'cable',
             incrementKg: 2.5,
             note: ''
-          },
-          {
-            id: 'sat_pool_opt',
-            type: 'activity',
-            activityType: 'pool',
-            name: 'Bloque Piscina (opcional)',
-            targetLabel: '20–30 min',
-            defaultMinutes: 25,
-            description: 'Nado continuo o series de 50–100 m',
-            optional: true
           }
         ]
       }

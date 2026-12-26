@@ -15,7 +15,8 @@
     const state = GymApp.state;
     if (!state || !state.prefs || !state.prefs.keepScreenAwake) return false;
     const anyDraftActive = Object.values(state.drafts || {}).some((d) => d && d.active);
-    const timerRunning = GymApp.timer && GymApp.timer.getState && GymApp.timer.getState().running;
+    const tState = GymApp.timer && GymApp.timer.getState ? GymApp.timer.getState() : null;
+    const timerRunning = Boolean(tState && (tState.running || tState.overtime));
     return Boolean(anyDraftActive || timerRunning);
   }
 

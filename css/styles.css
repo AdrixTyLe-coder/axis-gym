@@ -161,10 +161,16 @@ textarea {
   color: var(--accent);
 }
 
-.desc-pill.is-done {
-  background-color: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+.desc-pill.is-overtime-warn {
+  background-color: var(--warn-tint);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: var(--warn);
+}
+
+.desc-pill.is-overtime-crit {
+  background-color: var(--err-tint);
+  border-color: rgba(239, 68, 68, 0.6);
+  color: var(--err);
 }
 
 /* Main Content */
@@ -912,10 +918,32 @@ textarea {
   display: none;
 }
 
-.timer-mini-pill.is-finished {
-  background-color: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+.timer-mini-pill.is-overtime-warn {
+  background-color: #241B0D;
+  border-color: rgba(245, 158, 11, 0.6);
+  color: var(--warn);
+}
+
+.timer-mini-pill.is-overtime-warn .timer-mini-pill__dot {
+  background-color: var(--warn);
+}
+
+.timer-mini-pill.is-overtime-warn .timer-mini-pill__time {
+  color: var(--warn);
+}
+
+.timer-mini-pill.is-overtime-crit {
+  background-color: #261012;
+  border-color: rgba(239, 68, 68, 0.65);
+  color: var(--err);
+}
+
+.timer-mini-pill.is-overtime-crit .timer-mini-pill__dot {
+  background-color: var(--err);
+}
+
+.timer-mini-pill.is-overtime-crit .timer-mini-pill__time {
+  color: var(--err);
 }
 
 .timer-mini-pill__dot {
@@ -978,8 +1006,83 @@ textarea {
   gap: 16px;
 }
 
-.timer-sheet.is-finished {
-  border-color: var(--accent);
+.timer-sheet.is-overtime-warn {
+  border-color: rgba(245, 158, 11, 0.65);
+}
+
+.timer-sheet.is-overtime-crit {
+  border-color: rgba(239, 68, 68, 0.72);
+}
+
+@keyframes overtimePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.02);
+  }
+}
+
+.timer-sheet.is-overtime-warn .timer-ring__progress {
+  stroke: var(--warn);
+}
+
+.timer-sheet.is-overtime-crit .timer-ring__progress {
+  stroke: var(--err);
+}
+
+.timer-sheet.is-overtime-warn .timer-ring-box,
+.timer-sheet.is-overtime-crit .timer-ring-box {
+  animation: overtimePulse 1.4s ease-in-out infinite;
+}
+
+.timer-sheet.is-overtime-warn .timer-ring__clock,
+.timer-sheet.is-overtime-warn .timer-ring__sub {
+  color: var(--warn);
+}
+
+.timer-sheet.is-overtime-crit .timer-ring__clock,
+.timer-sheet.is-overtime-crit .timer-ring__sub {
+  color: var(--err);
+}
+
+.timer-sheet.is-overtime-warn .timer-ring__sub,
+.timer-sheet.is-overtime-crit .timer-ring__sub {
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.timer-footer-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.timer-ios-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background-color: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.timer-ios-btn:active {
+  border-color: var(--accent-border);
+  color: var(--text-primary);
 }
 
 .timer-sheet__head {

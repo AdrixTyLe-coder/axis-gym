@@ -36,6 +36,12 @@
       ) {
         return true;
       }
+      if (
+        exDef.exerciseKey === 'tri_vbar_cable' &&
+        (entry.exerciseId === 'wed_tri_vbar' || entry.exerciseId === 'sat_tri_vbar')
+      ) {
+        return true;
+      }
     }
     return false;
   }
