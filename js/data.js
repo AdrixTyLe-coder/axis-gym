@@ -41,6 +41,7 @@
     thu_leg_press: 'Pierna',
     thu_leg_curl: 'Pierna',
     thu_rev_lunge: 'Glúteo',
+    thu_leg_ext: 'Pierna',
     thu_calf_raise: 'Pierna',
     thu_rkc_plank: 'Core',
     sat_incline_machine: 'Pecho',

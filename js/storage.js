@@ -124,6 +124,24 @@
             incrementKg: 2.5
           };
         }
+        if (d.id === 'thu' && (c.id === 'thu_rev_lunge' || /zancada.*mancuerna|b[uú]lgara ligera/i.test(c.name || ''))) {
+          return {
+            id: 'thu_leg_ext',
+            type: 'strength',
+            name: 'Extensión de cuádriceps en máquina',
+            muscleGroup: 'Pierna',
+            sets: 3,
+            repMin: 12,
+            repMax: 15,
+            repSuffix: '',
+            restSec: 90,
+            initialLastRecord: '',
+            targetWeight: null,
+            unit: 'kg',
+            equipment: 'machine',
+            incrementKg: 2.5
+          };
+        }
         return c;
       });
       return d;
@@ -221,7 +239,11 @@
     }
 
     const base = createEmptyNewUserState();
-    const routine = normalizeRoutineV2(raw.routine || []);
+    const routine = normalizeRoutineV2(applyV1RoutinePatches(raw.routine || []));
+    const drafts = raw.drafts && typeof raw.drafts === 'object' ? Object.assign({}, raw.drafts) : {};
+    if (drafts.thu && drafts.thu.exercises && drafts.thu.exercises.thu_rev_lunge) {
+      delete drafts.thu.exercises.thu_rev_lunge;
+    }
     const customActivities = Array.isArray(raw.customActivities)
       ? raw.customActivities.filter((a) => a && a.id && a.name)
       : [];
@@ -241,7 +263,7 @@
       routine,
       history: Array.isArray(raw.history) ? raw.history : [],
       dailyLogs: raw.dailyLogs && typeof raw.dailyLogs === 'object' ? raw.dailyLogs : {},
-      drafts: raw.drafts && typeof raw.drafts === 'object' ? raw.drafts : {},
+      drafts,
       ui: Object.assign({}, base.ui, raw.ui || {}, {
         activeDayId,
         editingRoutine: Boolean(raw.ui && raw.ui.editingRoutine),
@@ -266,7 +288,11 @@
       try {
         const v2Text = window.localStorage.getItem(STORAGE_KEY_V2);
         if (v2Text) {
-          return normalizeV2State(JSON.parse(v2Text));
+          const normalized = normalizeV2State(JSON.parse(v2Text));
+          if (JSON.stringify(normalized) !== v2Text) {
+            this.save(normalized);
+          }
+          return normalized;
         }
 
         // Migración automática silenciosa desde v1 si existían datos previos
