@@ -1,9 +1,3 @@
-/* ==========================================================================
-   js/views/daily.js — Vista 2: DIARIO personalizable (v2.0)
-   - Meta diaria única de pasos editable en 1 toque.
-   - Actividades extra personalizables (+ Añadir / borrar), colapsado si vacío.
-   - Peso corporal opcional + media 7d y calendario semanal/mensual.
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 

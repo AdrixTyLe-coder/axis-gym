@@ -1,8 +1,3 @@
-/* ==========================================================================
-   AXIS — Modern Dark Graphic Fitness UI (iPhone 16 Pro Max · 430×932)
-   Background #0A0A0C · Soft Cards #16161A · Accent #C6FF00 · Radii 14–16px
-   ========================================================================== */
-
 :root {
   color-scheme: dark;
   --bg-base: #0A0A0C;
@@ -64,6 +59,22 @@ body {
   overflow-x: hidden;
   touch-action: manipulation;
   overscroll-behavior-y: none;
+  scrollbar-width: thin;
+  scrollbar-color: #25252E transparent;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #25252E;
+  border-radius: 999px;
 }
 
 button,
@@ -448,9 +459,6 @@ textarea {
   transform: translateX(22px);
 }
 
-/* ==========================================================================
-   VIEW 1: ENTRENAR (Ultra Clean)
-   ========================================================================== */
 
 .day-strip {
   display: flex;
@@ -913,9 +921,6 @@ textarea {
   color: var(--accent-ink);
 }
 
-/* ==========================================================================
-   CIRCULAR REST TIMER OVERLAY + MINI PILL (iOS First-Tap Fixed)
-   ========================================================================== */
 
 .timer-mini-pill {
   position: fixed;
@@ -1260,9 +1265,6 @@ textarea {
   color: var(--accent);
 }
 
-/* ==========================================================================
-   VIEW 2: DIARIO (Clean Modern Cards)
-   ========================================================================== */
 
 .date-nav {
   display: grid;
@@ -1515,9 +1517,6 @@ textarea {
   gap: 5px;
 }
 
-/* ==========================================================================
-   VIEW 3: PROGRESO (Graphic Fitness Dashboard)
-   ========================================================================== */
 
 .vol-hero {
   display: flex;
@@ -1744,9 +1743,6 @@ textarea {
   font-size: 13px;
 }
 
-/* ==========================================================================
-   BOTTOM NAVIGATION (4 Tabs, Modern Dark Glass)
-   ========================================================================== */
 
 .bottom-nav {
   position: fixed;
@@ -1786,9 +1782,6 @@ textarea {
   color: var(--accent);
 }
 
-/* ==========================================================================
-   MODAL SHEET & TOAST
-   ========================================================================== */
 
 .modal-backdrop {
   position: fixed;
@@ -1921,9 +1914,6 @@ textarea {
   color: var(--accent);
 }
 
-/* ==========================================================================
-   V2 COMPONENTS: Onboarding, Routine Builder, Effort Strip, Muscle Bars
-   ========================================================================== */
 
 .onb-wrap {
   display: flex;
@@ -2215,9 +2205,6 @@ textarea {
   cursor: pointer;
 }
 
-/* ==========================================================================
-   UNIVERSAL RESPONSIVE BREAKPOINTS (<= 390px iPhone 14 / Android & <= 340px)
-   ========================================================================== */
 
 @media (max-width: 390px) {
   .main-content {

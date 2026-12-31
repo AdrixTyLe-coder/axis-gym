@@ -1,23 +1,8 @@
-/* ==========================================================================
-   js/engine.js — Motor 100% determinista de diagnóstico y progresión (sin IA)
-   Incluye:
-     - Reglas: SUBIR PESO (con saltos reales de rack/mancuerna), FATIGA,
-       ESTANCAMIENTO (con soporte cross-day por media de reps/serie) y PROGRESO.
-     - e1RM (Epley): peso × (1 + reps/30) para medir fuerza real.
-     - Vínculo entre ejercicios repetidos en distintos días (exerciseKey).
-     - Panel "Dónde mejorar" y generador de resumen en texto plano.
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 
   function roundStep(val) {
     return Math.round(val * 100) / 100;
-  }
-
-  function calcEpley1RM(weight, reps) {
-    if (!weight || weight <= 0 || !reps || reps <= 0) return 0;
-    if (reps === 1) return roundStep(weight);
-    return roundStep(weight * (1 + reps / 30));
   }
 
   function getTrackKey(exDef) {
@@ -66,10 +51,6 @@
     const totalReps = doneSets.reduce((a, s) => a + s.reps, 0);
     const avgReps = totalReps / doneSets.length;
     const volume = doneSets.reduce((a, s) => a + (s.weight || 0) * s.reps, 0);
-    const bestE1RM = doneSets.reduce(
-      (best, s) => Math.max(best, calcEpley1RM(s.weight || 0, s.reps || 0)),
-      0
-    );
 
     return {
       doneSets,
@@ -81,8 +62,7 @@
       avgWeight,
       totalReps,
       avgReps,
-      volume,
-      bestE1RM
+      volume
     };
   }
 
@@ -301,7 +281,6 @@
   }
 
   GymApp.engine = {
-    calcEpley1RM,
     getTrackKey,
     formatSetsCompact,
 
@@ -354,14 +333,12 @@
           lastSets: [],
           recommendedWeight: exDef.targetWeight,
           prWeight: null,
-          prE1RM: null,
           series: []
         };
       }
 
       const prevEntries = entries.slice(0, -1).map((x) => x.entry);
       const latest = entries[entries.length - 1];
-      // Si el último registro vino de otro día vinculado, respetamos la evaluación guardada de esa sesión para no exigir 4 series a una sesión de 3 (ni viceversa)
       const evalDef =
         latest.isFromOtherDay && latest.entry.plannedSets
           ? Object.assign({}, exDef, { sets: latest.entry.plannedSets })
@@ -379,16 +356,11 @@
           exDef.type === 'time'
             ? totalReps
             : done.reduce((a, s) => a + (s.weight || 0) * (s.reps || 0), 0);
-        const e1rm =
-          exDef.type === 'time'
-            ? maxWeight
-            : done.reduce((best, s) => Math.max(best, calcEpley1RM(s.weight || 0, s.reps || 0)), 0);
         return {
           dateKey: item.dateKey,
           dayDow: item.dayDow,
           sessionId: item.sessionId,
           maxWeight,
-          e1rm,
           volume: roundStep(volume),
           totalReps,
           setsLabel: `${item.dayDow ? item.dayDow + ' · ' : ''}${formatSetsCompact(item.entry, exDef)}`
@@ -396,7 +368,6 @@
       });
 
       const prWeight = series.reduce((m, p) => Math.max(m, p.maxWeight), 0);
-      const prE1RM = series.reduce((m, p) => Math.max(m, p.e1rm), 0);
       const lastDoneSets = (latest.entry.sets || [])
         .filter((s) => s.done && s.reps !== null)
         .map((s) => ({ weight: s.weight, reps: s.reps }));
@@ -416,73 +387,10 @@
             : exDef.targetWeight,
         evaluation,
         prWeight,
-        prE1RM,
         series
       };
     },
 
-    /**
-     * Genera el tablero accionable "Dónde mejorar" agrupando ejercicios únicos:
-     * - readyToIncrease (subir peso ahora)
-     * - needsAttention (fatiga o estancamiento)
-     * - pendingCalibration (sin peso base ni historial)
-     */
-    getActionDashboard(routine, history) {
-      const seenKeys = new Set();
-      const readyToIncrease = [];
-      const needsAttention = [];
-      const pendingCalibration = [];
-
-      (routine || []).forEach((day) => {
-        (day.exercises || []).forEach((ex) => {
-          if (ex.type === 'activity') return;
-          const tKey = getTrackKey(ex);
-          if (seenKeys.has(tKey)) return;
-          seenKeys.add(tKey);
-
-          const st = this.getExerciseState(ex, history, { includeLinked: true });
-          const ev = st.evaluation;
-          if (!st.hasHistory) {
-            if (ex.type === 'strength' && (ex.targetWeight === null || ex.targetWeight === undefined)) {
-              pendingCalibration.push({
-                exId: ex.id,
-                dayDow: day.dow,
-                dayLabel: day.shortLabel,
-                name: ex.name
-              });
-            }
-            return;
-          }
-
-          if (ev && ev.status === 'increase') {
-            readyToIncrease.push({
-              exId: ex.id,
-              dayDow: day.dow,
-              name: ex.name,
-              shortAction: ev.shortAction,
-              recommendedWeight: ev.recommendedWeight,
-              unit: ex.unit || 'kg'
-            });
-          } else if (ev && (ev.status === 'fatigue' || ev.status === 'stall')) {
-            needsAttention.push({
-              exId: ex.id,
-              dayDow: day.dow,
-              name: ex.name,
-              status: ev.status,
-              badge: ev.badge,
-              message: ev.message
-            });
-          }
-        });
-      });
-
-      return { readyToIncrease, needsAttention, pendingCalibration };
-    },
-
-    /**
-     * Finaliza una sesión y devuelve el registro listo para historial +
-     * lista de ejercicios pendientes calibrados automáticamente.
-     */
     buildSessionRecord(dayDef, draft, history) {
       const priorSorted = [...(history || [])].sort((a, b) => a.timestamp - b.timestamp);
       const priorSameDay = priorSorted.filter((s) => s.dayId === dayDef.id);

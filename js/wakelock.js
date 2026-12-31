@@ -1,7 +1,3 @@
-/* ==========================================================================
-   js/wakelock.js — Screen Wake Lock API para evitar bloqueos en mitad del entreno
-   Compatible con iOS Safari 16.4+ (re-adquiere automáticamente en visibilitychange).
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 

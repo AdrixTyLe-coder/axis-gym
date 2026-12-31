@@ -1,4 +1,4 @@
-const CACHE_NAME = 'axis-gym-v8';
+const CACHE_NAME = 'axis-gym-v9';
 const ASSETS = [
   './',
   './index.html',

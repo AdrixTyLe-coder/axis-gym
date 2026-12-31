@@ -1,6 +1,3 @@
-/* ==========================================================================
-   js/views/settings.js — Vista 4: AJUSTES (v2.0 limpio + acceso Editar rutina)
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 

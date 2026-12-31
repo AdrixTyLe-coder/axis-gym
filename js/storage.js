@@ -1,9 +1,3 @@
-/* ==========================================================================
-   js/storage.js — Persistencia v2 en localStorage + Migración segura v1 → v2
-   - Si existen datos v1, los migra sin pérdidas ni pantalla de bienvenida.
-   - Si está vacío, arranca en modo onboarding para usuario nuevo.
-   - Acepta backups JSON tanto v1 como v2 en la importación.
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 

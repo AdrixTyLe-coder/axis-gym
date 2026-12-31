@@ -1,8 +1,3 @@
-/* ==========================================================================
-   js/views/routine-editor.js — Constructor y editor limpio de rutinas
-   Gestión de días (añadir, reordenar, eliminar) y ejercicios (nombre, zona
-   muscular, tipo fuerza/tiempo, series, rango de reps y descanso).
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 

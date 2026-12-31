@@ -1,12 +1,3 @@
-/* ==========================================================================
-   js/views/train.js — Vista 1: ENTRENAR (v2.0)
-   - Cronómetro de sesión automático al marcar el primer ✓ (Date.now()).
-   - Barra de progreso fina (3px) bajo el título del día.
-   - Check rápido adoptando peso objetivo/placeholder.
-   - Registro rápido de esfuerzo (Sobrado · Justo · Al límite).
-   - Auto-colapsado de ejercicios completados en fila compacta re-desplegable.
-   - Resumen previo limpio (3 bloques + "Guardar sesión").
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 

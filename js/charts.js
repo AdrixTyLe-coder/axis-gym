@@ -1,6 +1,3 @@
-/* ==========================================================================
-   js/charts.js — Gráficos SVG nativos modernos (barras verticales + línea)
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 

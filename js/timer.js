@@ -1,12 +1,3 @@
-/* ==========================================================================
-   js/timer.js — Temporizador circular fiable para iOS con modo Overtime
-   - Escudo anti click-through (evita que cerrar el modal toque la barra inferior).
-   - Audio fiable iOS: doble pitido .wav en base64 vía <audio playsinline>
-     pre-cargado + respaldo Web Audio API, desbloqueado en el primer toque.
-   - Modo Overtime ("TIEMPO EXCEDIDO"): al llegar a 00:00 no se cierra, suma en
-     positivo (+00:01...) con Date.now() - endTime en naranja (<=30s) y rojo (>30s).
-   - Enlace opcional iOS Timer (shortcuts://run-shortcut?name=AxisTimer...).
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 

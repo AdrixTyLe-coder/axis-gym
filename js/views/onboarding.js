@@ -1,6 +1,3 @@
-/* ==========================================================================
-   js/views/onboarding.js — Bienvenida en 2 pasos (solo para usuarios nuevos)
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 

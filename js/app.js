@@ -1,6 +1,3 @@
-/* ==========================================================================
-   js/app.js — Controlador principal v2 (Onboarding, Editor de Rutina, 4 tabs)
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 

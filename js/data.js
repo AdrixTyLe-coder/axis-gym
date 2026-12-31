@@ -1,6 +1,3 @@
-/* ==========================================================================
-   js/data.js — Plantilla PPL v2, catálogo muscular, presets y utilidades
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 
@@ -351,7 +348,6 @@
   }
 
   GymApp.createPPLTemplate = createPPLTemplate;
-  GymApp.createDefaultRoutine = createPPLTemplate;
 
   /* ---- Formatters & Parsers ---- */
 

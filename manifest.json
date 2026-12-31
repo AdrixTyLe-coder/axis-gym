@@ -1,7 +1,7 @@
 {
-  "name": "AXIS // Bitácora de Gimnasio",
-  "short_name": "AXIS",
-  "description": "Seguimiento técnico de entrenamiento de fuerza, hábitos diarios y progresión determinista para iOS.",
+  "name": "Axis Gym",
+  "short_name": "Axis Gym",
+  "description": "Seguimiento de entrenamientos de fuerza, descansos y progresión de cargas.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

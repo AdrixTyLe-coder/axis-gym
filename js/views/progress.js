@@ -1,11 +1,3 @@
-/* ==========================================================================
-   js/views/progress.js — Vista 3: PROGRESO (Dashboard gráfico sin saturación)
-   1. Selector pill: Semana | Mes | Año
-   2. Tarjeta de Resumen Gráfico (Volumen total + badge tendencia + barras lima)
-   3. Mini tarjeta Reto Semanal (X/4 días + Racha en semanas)
-   4. Evolución por ejercicio (Desplegable + Récord + Última con ▲/▼ + gráfico)
-   5. Historial limpio y compacto
-   ========================================================================== */
 (function () {
   const GymApp = (window.GymApp = window.GymApp || {});
 
